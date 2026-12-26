@@ -96,7 +96,7 @@ def describe_command(command: str) -> tuple[str, str]:
     cut = len(lines) > 1 or len(lines[0]) > SUMMARY_CHARS
     summary = f"Run: {lines[0][:SUMMARY_CHARS]}{'…' if cut else ''}"
     notes = [
-        "Starts in workspace/, but can reach anything your account can.",
+        "Starts in the Builder's folder, but can reach anything your account can.",
         f"Lines: {len(lines)}. Characters: {len(command)}.",
     ]
     if lines != raw:

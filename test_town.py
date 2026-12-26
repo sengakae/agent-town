@@ -2,14 +2,16 @@
 import asyncio
 import contextlib
 import io
+import os
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from claude_agent_sdk import ResultError
+from claude_agent_sdk import CLINotFoundError, ResultError
 
 from store import Store
-from town import ORCHESTRATOR, SPECIALISTS, ask, delegate, start_new_chat
+from town import ORCHESTRATOR, ROOT, SPECIALISTS, ask, data_folders, delegate, start_new_chat
 
 JOB = {"specialist": "builder", "title": "Write a note", "brief": "Write note.txt"}
 
@@ -24,6 +26,29 @@ def raises(error):
         raise error
 
     return run
+
+
+class FoldersTest(unittest.TestCase):
+    def test_only_the_packaged_town_keeps_data_outside_its_own_folder(self):
+        self.assertEqual(data_folders(), (ROOT, ROOT / "workspace"))
+        with mock.patch("sys.frozen", True, create=True), mock.patch.dict(os.environ, LOCALAPPDATA="C:\\local"):
+            data, workspace = data_folders()
+        self.assertEqual(data, Path("C:\\local/Agent town data"))
+        self.assertEqual(workspace, Path.home() / "Agent town")
+
+    def test_problems_the_user_can_fix_are_explained(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for error, told, session in (
+            (CLINotFoundError("cli_path=..."), "not installed on this PC", "s1"),
+            (ResultError("Not logged in: Please run /login"), "not signed in", "s1"),
+            (ResultError("No conversation found with session ID: s1"), "no longer has this conversation", None),
+        ):
+            store.save_session(ORCHESTRATOR, "s1")
+            with mock.patch("town.run_agent", mock.AsyncMock(side_effect=error)), self.assertRaises(type(error)):
+                asyncio.run(ask(store, "hello"))
+            self.assertIn(told, store.chat()[-1]["body"])
+            self.assertEqual(store.session(ORCHESTRATOR), session)
 
 
 class DelegateTest(unittest.TestCase):

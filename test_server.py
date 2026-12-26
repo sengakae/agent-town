@@ -1,10 +1,14 @@
 """Offline checks for the web page's server: it is called directly, with no network and no model."""
 import asyncio
+import contextlib
+import io
 import json
+import os
+import socket
 import unittest
 from unittest import mock
 
-from server import create_app
+from server import TownServer, create_app
 from store import Store
 from usage import limits_in
 
@@ -112,6 +116,35 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await send(self.app, *stop))[0], 200)
         self.assertEqual(self.store.chat()[-1]["kind"], "stopped")
         self.assertEqual((await send(self.app, *stop))[0], 409)
+
+    async def test_it_reports_to_the_desktop_app_and_stops_with_it(self):
+        async def endless(prompt, options, **_callbacks):
+            await asyncio.Event().wait()
+
+        async def printed(line):
+            while line not in lines.getvalue().splitlines():
+                await asyncio.sleep(0.01)
+
+        lines = io.StringIO()
+        server_end, app_end = os.pipe()
+        self.addCleanup(os.close, server_end)
+        door = socket.socket()
+        door.bind(("127.0.0.1", 0))
+        address = f"127.0.0.1:{door.getsockname()[1]}"
+        with contextlib.redirect_stdout(lines), mock.patch("server.WAITING_SECONDS", 0.01), \
+                mock.patch("town.run_agent", endless):
+            server = TownServer(self.store, server_end)
+            serving = asyncio.create_task(server.serve([door]))
+            await asyncio.wait_for(printed("waiting 1"), 5)
+            self.assertEqual(lines.getvalue().splitlines()[0], f"ready http://{address}")
+            self.store.settle_approval(self.approval_id, "approved")
+            await asyncio.wait_for(printed("waiting 0"), 5)
+            message = ("POST", "/api/messages", {"text": "hello"})
+            await send(server.config.loaded_app, *message, host=address, origin=f"http://{address}")
+            await asyncio.sleep(0.01)
+            os.close(app_end)
+            await asyncio.wait_for(serving, 5)
+        self.assertEqual(self.store.chat()[-1]["kind"], "stopped")
 
     async def test_bad_input_is_refused(self):
         for body in ({"text": "  "}, {"text": 5}, {"text": "x" * 20_001}, [], None):

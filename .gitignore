@@ -8,3 +8,7 @@ workspace/
 .venv/
 __pycache__/
 .claude/settings.local.json
+
+# Packaged app
+build/
+dist/

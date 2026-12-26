@@ -1,9 +1,13 @@
 """The town's web page, for this computer only. Run with: python server.py"""
+import argparse
 import asyncio
 import contextlib
 import json
 import logging
+import os
+import socket
 import sys
+import threading
 import time
 
 import uvicorn
@@ -18,13 +22,14 @@ from starlette.staticfiles import StaticFiles
 
 from processes import end_children, end_children_with_me
 from store import Store, claim_town
-from town import DATABASE, LOCK, ROOT, SPECIALISTS, WORKSPACE, ask, start_new_chat
+from town import DATABASE, LOCK, ROOT, SPECIALISTS, ask, make_folders, start_new_chat
 from usage import read_usage
 
 HOST = "127.0.0.1"
 PORT = 8765
 MAX_MESSAGE_CHARS = 20_000
 STOP_SECONDS = 2
+WAITING_SECONDS = 1
 USAGE_SECONDS = 120
 SECURITY_HEADERS = {
     # frame-ancestors stops another site from hiding this page under a decoy and stealing an Approve click.
@@ -51,6 +56,15 @@ async def read_json(request) -> dict:
     if not isinstance(body, dict):
         raise HTTPException(400, "Expected a JSON object.")
     return body
+
+
+async def stop_tasks(tasks: list[asyncio.Task]) -> None:
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=STOP_SECONDS)  # lets each one record that it was stopped
+    end_children()  # cancelling ends the agents, but a command they started would carry on
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def show_error(_request, error: HTTPException):
@@ -134,11 +148,7 @@ def create_app(store: Store) -> Starlette:
     async def post_stop(_request):
         if not busy():
             raise HTTPException(409, "Nothing is running.")
-        stopping = current
-        stopping.cancel()
-        await asyncio.wait([stopping], timeout=STOP_SECONDS)  # lets each task record that it was stopped
-        end_children()  # cancelling ends the agents, but a command they started would carry on
-        await asyncio.gather(stopping, return_exceptions=True)
+        await stop_tasks([current])
         return JSONResponse({})
 
     async def post_approval(request):
@@ -152,10 +162,7 @@ def create_app(store: Store) -> Starlette:
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         yield
-        running = [task for task in (current, usage_check) if task and not task.done()]
-        for task in running:
-            task.cancel()
-        await asyncio.gather(*running, return_exceptions=True)
+        await stop_tasks([task for task in (current, usage_check) if task and not task.done()])
 
     return Starlette(
         routes=[
@@ -176,18 +183,65 @@ def create_app(store: Store) -> Starlette:
     )
 
 
+class TownServer(uvicorn.Server):
+    """Serves the page. Given the desktop app's end of a pipe, it also reports to the app and stops with it.
+
+    The app reads two kinds of line: "ready <address>" once, then "waiting <count>" whenever the count changes.
+    """
+
+    def __init__(self, store: Store, app_pipe: int | None = None):
+        super().__init__(
+            uvicorn.Config(create_app(store), log_level="warning", timeout_graceful_shutdown=STOP_SECONDS)
+        )
+        self.store = store
+        self.app_pipe = app_pipe
+
+    async def startup(self, sockets=None) -> None:
+        await super().startup(sockets)
+        address = f"http://{HOST}:{sockets[0].getsockname()[1]}"
+        if self.app_pipe is None:
+            print(f"Agent town is at {address} (Ctrl+C stops it)", flush=True)
+            return
+        print(f"ready {address}", flush=True)
+        threading.Thread(target=self._stop_with_app, daemon=True).start()
+        self.reporting = asyncio.create_task(self._report_waiting())
+
+    def _stop_with_app(self) -> None:
+        with contextlib.suppress(OSError):  # a broken pipe also means the app is gone
+            while os.read(self.app_pipe, 1024):  # empty once the app quits or crashes
+                pass
+        self.should_exit = True
+
+    async def _report_waiting(self) -> None:
+        reported = 0
+        while not self.should_exit:
+            waiting = len(self.store.pending_approvals())
+            if waiting != reported:
+                print(f"waiting {waiting}", flush=True)
+                reported = waiting
+            await asyncio.sleep(WAITING_SECONDS)
+
+
 def main() -> None:
-    WORKSPACE.mkdir(exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", action="store_true", help="started by the desktop app: stop when its pipe closes")
+    app_pipe = sys.stdin.fileno() if parser.parse_args().app else None
+    make_folders()
     try:
         lock = claim_town(LOCK)
     except RuntimeError as error:
         sys.exit(str(error))
+    door = socket.socket()
+    try:
+        door.bind((HOST, PORT))
+    except OSError as error:
+        sys.exit(f"Port {PORT} is not available. Another copy of Agent town may be open. ({error.strerror})")
     end_children_with_me()
     store = Store(DATABASE)
     try:
         store.fail_interrupted()
-        print(f"Agent town is at http://{HOST}:{PORT} (Ctrl+C stops it)", flush=True)
-        uvicorn.run(create_app(store), host=HOST, port=PORT, log_level="warning")
+        with contextlib.suppress(KeyboardInterrupt):
+            TownServer(store, app_pipe).run(sockets=[door])
     finally:
         store.close()
         lock.close()

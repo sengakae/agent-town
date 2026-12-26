@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import os
 import signal
 import sys
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from pathlib import Path
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
+    CLINotFoundError,
     ResultError,
     ResultMessage,
     ToolResultBlock,
@@ -26,9 +28,18 @@ from processes import end_children_with_me
 from store import Store, claim_town
 
 ROOT = Path(__file__).parent
-WORKSPACE = ROOT / "workspace"
-DATABASE = ROOT / "town.db"
-LOCK = ROOT / "town.lock"
+
+
+def data_folders() -> tuple[Path, Path]:
+    """Where chats are kept and where the Builder works. An update replaces the packaged program's own folder."""
+    if getattr(sys, "frozen", False):  # set by PyInstaller
+        return Path(os.environ["LOCALAPPDATA"]) / "Agent town data", Path.home() / "Agent town"
+    return ROOT, ROOT / "workspace"
+
+
+DATA, WORKSPACE = data_folders()
+DATABASE = DATA / "town.db"
+LOCK = DATA / "town.lock"
 ORCHESTRATOR = "orchestrator"
 ORCHESTRATOR_BUDGET_USD = 5.0  # its own turns only; each specialist run has its own cap
 SPECIALIST_BUDGET_USD = 1.0
@@ -91,8 +102,22 @@ Use one delegation per piece of work. If one fails, say so plainly; do not prete
 Finish with a short answer to the user in your own words, in plain text without Markdown."""
 
 
+CLAUDE_MISSING = """Claude Code is not installed on this PC, or only its npm version is, which does not work here.
+To install it, run this in PowerShell: irm https://claude.ai/install.ps1 | iex
+Then run claude once to sign in, and send your message again."""
+SIGNED_OUT = """Claude Code is not signed in on this PC.
+Run claude in PowerShell, sign in, then send your message again."""
+CHAT_LOST = """Claude Code no longer has this conversation, so your next message starts a new one.
+The orchestrator will not remember what was said above. Send your message again."""
+
+
 class AgentError(Exception):
     pass
+
+
+def make_folders() -> None:
+    for folder in (DATA, WORKSPACE):
+        folder.mkdir(parents=True, exist_ok=True)
 
 
 def _ignore(*_args) -> None:
@@ -224,7 +249,15 @@ async def ask(store: Store, request: str, on_waiting=_ignore) -> str:
         store.log(ORCHESTRATOR, "stopped", "Stopped. File changes and commands that had already finished still stand.")
         raise
     except BaseException as error:  # includes Ctrl+C, so every message gets an answer
-        store.log(ORCHESTRATOR, "failed", str(error) or "Stopped before this was answered")
+        reason = str(error) or "Stopped before this was answered"
+        if isinstance(error, CLINotFoundError):
+            reason = CLAUDE_MISSING
+        elif "Not logged in" in reason:
+            reason = SIGNED_OUT
+        elif "No conversation found with session ID" in reason:  # otherwise every later message fails too
+            store.forget_session(ORCHESTRATOR)
+            reason = CHAT_LOST
+        store.log(ORCHESTRATOR, "failed", reason)
         raise
     store.log(ORCHESTRATOR, "message", final.result or "")
     return final.result or ""
@@ -282,7 +315,7 @@ def main() -> None:
     log_command.add_argument("task_id", type=int)
     args = parser.parse_args()
 
-    WORKSPACE.mkdir(exist_ok=True)
+    make_folders()
     store = Store(DATABASE)
     try:
         if args.command == "ask":
