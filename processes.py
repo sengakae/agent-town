@@ -2,7 +2,9 @@
 import contextlib
 import ctypes
 import os
+import select
 import signal
+import subprocess
 import sys
 import time
 from ctypes import wintypes
@@ -14,7 +16,11 @@ ERROR_MORE_DATA = 234
 ROUNDS = 20
 ROUND_SECONDS = 0.05
 
+WATCH_SECONDS = 1
+
 _job = None  # our own job only: the process may also sit in one made by whatever started it
+_pipe_to_watcher = None  # macOS: never written to; it closes when this process ends, however it ends
+_seen = {}  # macOS: when each process below this one started, by pid. An orphan can only be found by having been seen
 
 
 class _BasicLimits(ctypes.Structure):
@@ -51,10 +57,12 @@ class _ProcessIds(ctypes.Structure):
 
 
 def end_children_with_me() -> None:
-    """Put this process in a Windows job that ends everything in it once this process is gone."""
+    """Make sure everything this process starts ends once it is gone. Call it before starting any thread."""
     global _job
     if sys.platform != "win32":
-        return  # shortcut: Windows only, add a process group if the town ever runs elsewhere
+        _start_watcher()
+        return
+    # A Windows job ends everything in it once the last handle to it is closed.
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateJobObjectW.restype = wintypes.HANDLE
     kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
@@ -74,19 +82,93 @@ def end_children_with_me() -> None:
     _job = job
 
 
+def note_children() -> None:
+    """Call before ending an agent: on macOS, its commands can no longer be traced to the town afterwards."""
+    if _pipe_to_watcher is not None:
+        _look(os.getpid())
+
+
 def end_children() -> None:
     """End every process this one has started, however deep. Does nothing before end_children_with_me()."""
-    if _job is None:
-        return
+    if _job is not None:
+        _end_all(lambda: [pid for pid in _pids_in_job() if pid != os.getpid()], signal.SIGTERM)  # ends it at once
+    elif _pipe_to_watcher is not None:
+        _end_all(lambda: _look(os.getpid()), signal.SIGKILL)
+
+
+def _end_all(find, how: int) -> None:
     for _ in range(ROUNDS):  # again, in case one was starting another
-        others = [pid for pid in _pids_in_job() if pid != os.getpid()]
+        others = find()
         if not others:
             return
         for pid in others:
             with contextlib.suppress(OSError):  # it ended by itself first
-                os.kill(pid, signal.SIGTERM)  # on Windows this ends it at once
+                os.kill(pid, how)
         time.sleep(ROUND_SECONDS)
     raise RuntimeError("Some of the town's processes would not stop.")
+
+
+def _start_watcher() -> None:
+    """Leave a small process behind that outlives this one just long enough to end what it started."""
+    global _pipe_to_watcher
+    town = os.getpid()
+    closed_with_town, _pipe_to_watcher = os.pipe()
+    if child := os.fork():
+        os.waitpid(child, 0)
+        os.close(closed_with_town)
+        return
+    try:
+        os.setsid()  # Ctrl+C in the town's terminal must not stop it
+        if os.fork() == 0:  # a grandchild is not below the town, so it does not find itself
+            _watch(town, closed_with_town)
+    finally:
+        os._exit(0)  # never run the town's own code or clean-up here
+
+
+def _watch(town: int, closed_with_town: int) -> None:
+    nowhere = os.open(os.devnull, os.O_RDWR)
+    for stream in range(3):
+        os.dup2(nowhere, stream)
+    # Let go of everything else the town had open, above all its port and its own end of the pipe.
+    os.closerange(3, closed_with_town)
+    os.closerange(closed_with_town + 1, 256)
+    # shortcut: a command that starts and loses its agent within one second of a crash is missed
+    while not select.select([closed_with_town], [], [], WATCH_SECONDS)[0]:
+        _look(town)
+    _end_all(lambda: _look(town), signal.SIGKILL)
+
+
+def _look(town: int) -> list[int]:
+    """The processes below the town now, including those whose parent has ended since the last look."""
+    global _seen
+    with subprocess.Popen(["ps", "-axo", "pid=,ppid=,stat=,lstart="], stdout=subprocess.PIPE) as ps:
+        listing = ps.stdout.read().decode(errors="replace")
+    if ps.returncode:
+        raise RuntimeError("The list of running processes is not available.")
+    _seen = below(town, listing, _seen)
+    _seen.pop(ps.pid, None)  # it lists itself
+    return list(_seen)
+
+
+def below(town: int, listing: str, seen: dict[int, str]) -> dict[int, str]:
+    """Pids and start times of everything below the town in a ps listing, or below something seen there before."""
+    children, started = {}, {}
+    for line in listing.splitlines():
+        pid, parent, state, start = line.split(None, 3)
+        if state.startswith("Z"):
+            continue  # already ended, only not collected yet
+        started[int(pid)] = start
+        children.setdefault(int(parent), []).append(int(pid))
+    # A pid gets reused, so one seen before only counts if it also started at the same time.
+    to_visit = [town, *(pid for pid, start in seen.items() if started.get(pid) == start)]
+    found = {}
+    while to_visit:
+        pid = to_visit.pop()
+        if pid not in found:
+            found[pid] = started.get(pid)  # the town itself may be gone
+            to_visit.extend(children.get(pid, []))
+    del found[town]
+    return found
 
 
 def _pids_in_job() -> list[int]:

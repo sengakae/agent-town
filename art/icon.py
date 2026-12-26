@@ -43,6 +43,11 @@ header = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", 0, 0, 0, 0, 1, 
 target = art.parent / "app" / "icons" / "icon.ico"
 target.parent.mkdir(exist_ok=True)
 target.write_bytes(header + picture)
+(target.parent / "icon.png").write_bytes(picture)  # Tauri asks for this one when building for macOS
 (target.parent / "tray.png").write_bytes(draw(colour, 1))
 (target.parent / "tray-waiting.png").write_bytes(draw(with_dot, 1))
-print("Drew icon.ico, tray.png and tray-waiting.png")
+# An .icns is a header and a list of pictures, each with a code for its size.
+pictures = [(code, draw(colour, size // SIZE)) for code, size in ((b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic10", 1024))]
+body = b"".join(code + struct.pack(">I", len(data) + 8) + data for code, data in pictures)
+(target.parent / "icon.icns").write_bytes(b"icns" + struct.pack(">I", len(body) + 8) + body)
+print("Drew icon.ico, icon.icns, icon.png, tray.png and tray-waiting.png")

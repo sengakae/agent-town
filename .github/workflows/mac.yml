@@ -1,0 +1,39 @@
+# Builds the Mac app on one of GitHub's Macs and tries it there. Run it from the Actions page, or with: gh workflow run mac.yml
+name: Mac app
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest # Apple silicon
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install and test the server
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -q -r requirements.txt -r requirements-build.txt
+          .venv/bin/python -m unittest
+      - name: Package the server
+        run: .venv/bin/pyinstaller town-server.spec --noconfirm --log-level WARN
+      - name: Build the app
+        working-directory: app
+        run: |
+          cargo test --release
+          npx --yes @tauri-apps/cli@2.13.1 build
+      - name: Try the app
+        run: bash app/try-mac.sh app/target/release/bundle/dmg/*.dmg
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Agent town for Mac
+          path: |
+            app/target/release/bundle/dmg/*.dmg
+            screen.png

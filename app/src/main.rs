@@ -2,11 +2,14 @@
 //! and stops the server on exit.
 #![windows_subsystem = "windows"] // no console window behind the app
 
+mod notifications;
+
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -21,15 +24,21 @@ use tauri::{
     include_image, AppHandle, Manager, RunEvent, Theme, Url, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-use tauri_winrt_notification::Toast;
 
 const WINDOW: &str = "main";
 const TRAY: &str = "town";
+const OPEN: &str = "open";
+const QUIT: &str = "quit";
 const TRAY_ICON: Image<'_> = include_image!("icons/tray.png");
 const TRAY_ICON_WAITING: Image<'_> = include_image!("icons/tray-waiting.png");
-const OWN_PAGE: &str = "http://tauri.localhost/index.html"; // where Windows serves pages/index.html
-const ALLOWED_HOSTS: [&str; 2] = ["tauri.localhost", "127.0.0.1"];
+// Where each system serves pages/index.html.
+#[cfg(windows)]
+const OWN_PAGE: &str = "http://tauri.localhost/index.html";
+#[cfg(target_os = "macos")]
+const OWN_PAGE: &str = "tauri://localhost/index.html";
+const SERVER_HOST: &str = "127.0.0.1";
 const DUSK: Color = Color(0x22, 0x30, 0x4a, 0xff);
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const STOP_LIMIT: Duration = Duration::from_secs(8); // the server itself needs up to about 4
 
@@ -46,6 +55,11 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| bring_forward(app)))
         .plugin(tauri_plugin_dialog::init())
         .manage(Town::default())
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            OPEN => bring_forward(app),
+            QUIT => quit_or_ask(app),
+            _ => {} // the Mac menu bar's own items, such as Copy
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if hide_instead_of_closing(window) {
@@ -56,16 +70,22 @@ fn main() {
         .setup(|app| {
             open_window(app.handle())?;
             add_tray(app.handle())?;
+            #[cfg(target_os = "macos")]
+            {
+                ask_before_menu_bar_quit(app.handle())?;
+                notifications::prepare(app.handle());
+            }
             let handle = app.handle().clone();
             thread::spawn(move || run_server(&handle));
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("Agent town could not open its window")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                stop_server(app);
-            }
+        .run(|app, event| match event {
+            RunEvent::Exit => stop_server(app),
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => bring_forward(app), // a click on the Dock icon
+            _ => {}
         });
 }
 
@@ -76,23 +96,19 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         .min_inner_size(480.0, 480.0)
         .theme(Some(Theme::Dark))
         .background_color(DUSK)
-        .on_navigation(|url| url.host_str().is_some_and(|host| ALLOWED_HOSTS.contains(&host)))
+        .on_navigation(|url| url.as_str().starts_with(OWN_PAGE) || url.host_str() == Some(SERVER_HOST))
         .build()?;
     Ok(())
 }
 
 fn add_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Agent town", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, OPEN, "Open Agent town", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?;
     TrayIconBuilder::with_id(TRAY)
         .icon(TRAY_ICON)
         .tooltip("Agent town")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "quit" => quit_or_ask(app),
-            _ => bring_forward(app),
-        })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -104,6 +120,18 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    Ok(())
+}
+
+/// The Quit that macOS puts in the menu bar, also behind Cmd+Q, ends the app at once. This one asks first.
+#[cfg(target_os = "macos")]
+fn ask_before_menu_bar_quit(app: &AppHandle) -> tauri::Result<()> {
+    let menu = Menu::default(app)?;
+    if let Some(town) = menu.items()?.first().and_then(|item| item.as_submenu().cloned()) {
+        town.remove_at(town.items()?.len() - 1)?; // Quit is the last one
+        town.append(&MenuItem::with_id(app, QUIT, "Quit Agent town", true, Some("Cmd+Q"))?)?;
+    }
+    app.set_menu(menu)?;
     Ok(())
 }
 
@@ -163,31 +191,8 @@ fn notify(app: &AppHandle, title: &str, text: &str) {
     let looking = app
         .get_webview_window(WINDOW)
         .is_some_and(|window| window.is_focused().unwrap_or(false));
-    if looking {
-        return;
-    }
-    let clicked = app.clone();
-    let _ = Toast::new(&sender(app)) // fails when notifications are off; the tray icon still shows it
-        .title(title)
-        .text1(text)
-        .on_activated(move |_| {
-            bring_forward(&clicked);
-            Ok(())
-        })
-        .show();
-}
-
-/// Who Windows says a notification is from. It only shows names the installer registered, so a copy run straight
-/// from the build folder has to borrow PowerShell's.
-fn sender(app: &AppHandle) -> String {
-    let in_build_folder = env::current_exe().is_ok_and(|exe| {
-        exe.parent()
-            .is_some_and(|dir| dir.join("deps").exists() || dir.join("build").exists())
-    });
-    if in_build_folder {
-        Toast::POWERSHELL_APP_ID.into()
-    } else {
-        app.config().identifier.clone()
+    if !looking {
+        notifications::send(app, title, text);
     }
 }
 
@@ -259,16 +264,24 @@ fn problem_page(problem: &str) -> Url {
 }
 
 fn start_server(app: &AppHandle) -> Result<(ChildStdout, PathBuf), Box<dyn Error>> {
-    let folder = Path::new(&env::var("LOCALAPPDATA")?).join("Agent town data"); // the same one as in town.py
+    // The same folder as in town.py.
+    #[cfg(windows)]
+    let local = PathBuf::from(env::var("LOCALAPPDATA")?);
+    #[cfg(target_os = "macos")]
+    let local = app.path().local_data_dir()?;
+    let folder = local.join("Agent town data");
     fs::create_dir_all(&folder)?;
     let log = folder.join("server.log");
-    let program = app.path().resource_dir()?.join("town-server").join("town-server.exe");
-    let mut child = Command::new(&program)
+    let folder = app.path().resource_dir()?.join("town-server");
+    let program = folder.join(format!("town-server{}", env::consts::EXE_SUFFIX));
+    let mut command = Command::new(&program);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
         .arg("--app")
         .stdin(Stdio::piped()) // the server stops when this closes, even if the app crashes
         .stdout(Stdio::piped())
         .stderr(File::create(&log)?)
-        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|error| format!("{} did not start: {error}", program.display()))?;
     let output = child.stdout.take().ok_or("the server has no output")?;

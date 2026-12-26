@@ -11,7 +11,7 @@
     "active": true,
     "targets": ["nsis"],
     "windows": { "nsis": { "installerHooks": "installer.nsh", "installerIcon": "icons/icon.ico" } },
-    "icon": ["icons/icon.ico"],
+    "icon": ["icons/icon.ico", "icons/icon.icns", "icons/icon.png"],
     "resources": { "../dist/town-server/": "town-server/" }
   }
 }

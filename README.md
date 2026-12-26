@@ -1,18 +1,18 @@
 # Agent town
 
-A personal agent harness for Windows. You talk to one orchestrator, which hands work to two specialists and shows it all as a small pixel-art village.
+A personal agent harness for Windows and macOS. You talk to one orchestrator, which hands work to two specialists and shows it all as a small pixel-art village.
 
 - **Orchestrator:** answers simple questions and passes real work on.
 - **Researcher:** searches and reads the web. It cannot see your files.
 - **Builder:** writes files and runs commands in its own folder. Each change and command waits for your approval.
 
-An approved command can reach anything your Windows account can, so read it before you approve it.
+An approved command can reach anything your account on the computer can, so read it before you approve it.
 
-It runs on your own Claude Code sign-in and counts towards your Claude plan's limits. The page is served only to your own PC, at `127.0.0.1:8765`.
+It runs on your own Claude Code sign-in and counts towards your Claude plan's limits. The page is served only to your own computer, at `127.0.0.1:8765`.
 
 There are two ways to run it. Both use port 8765, so run one at a time. Each keeps its own chats.
 
-## Install the desktop app
+## Install on Windows
 
 You need:
 
@@ -31,18 +31,37 @@ You need:
 
 2. Download the installer from this repository's Releases page and run it. It is not signed, so Windows may warn about an unknown publisher: choose "More info", then "Run anyway".
 
-Closing the window hides it to the tray, and agents keep working. To quit, right-click the tray icon.
+## Install on a Mac
 
-| What | Where |
-|---|---|
-| Chats, tasks, approvals, `server.log` | `%LOCALAPPDATA%\Agent town data` |
-| The Builder's files | `%USERPROFILE%\Agent town` |
+This is new and has not been used on a real Mac yet.
+
+You need macOS 13 or newer on Apple silicon (M1 or later), and [Claude Code](https://code.claude.com/docs/en/setup) from its native installer. macOS brings the rest.
+
+1. Install Claude Code in Terminal, then run `claude` once and sign in:
+
+   ```bash
+   curl -fsSL https://claude.ai/install.sh | bash
+   ```
+
+2. Open the `.dmg` and drag Agent town to Applications.
+3. Open it. macOS stops it the first time, because it is not signed by a registered developer. Go to System Settings, Privacy & Security, and choose "Open Anyway". Only do this for a copy you built yourself.
+
+## Using the app
+
+Closing the window hides it, and agents keep working. The icon in the Windows tray or the Mac menu bar gets a yellow dot when something needs you. Click it to open the window, or right-click it to quit.
+
+| What | Windows | macOS |
+|---|---|---|
+| Chats, tasks, approvals, `server.log` | `%LOCALAPPDATA%\Agent town data` | `~/Library/Application Support/Agent town data` |
+| The Builder's files | `%USERPROFILE%\Agent town` | `~/Agent town` |
 
 Updating and uninstalling leave both alone.
 
 ## Run it from the code
 
-You need Python 3.10 or newer, Git for Windows, and a Claude Code sign-in on this PC. The Python packages include their own copy of Claude Code.
+These commands are for Windows. On a Mac, use `python3` for the first one and `.venv/bin/` in place of `.venv\Scripts\`.
+
+You need Python 3.10 or newer, a Claude Code sign-in on this computer, and on Windows also Git for Windows. The Python packages include their own copy of Claude Code.
 
 ```powershell
 python -m venv .venv
@@ -67,10 +86,11 @@ Run the tests, which use no network and no Claude usage:
 
 ## Build the installer
 
-On top of the above, you need:
+Each system's installer has to be built on that system. On top of the above, you need:
 
-- [Rust](https://rustup.rs) 1.94 or newer, with the MSVC toolchain
-- [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with "Desktop development with C++"
+- [Rust](https://rustup.rs) 1.94 or newer
+- On Windows, [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with "Desktop development with C++"
+- On a Mac, Apple's command line tools: `xcode-select --install`
 - [Node.js](https://nodejs.org), to run Tauri's build tool
 
 Package the server first, then build the app around it:
@@ -82,7 +102,15 @@ cd app
 npx @tauri-apps/cli@2.13.1 build
 ```
 
-The first build downloads its parts and takes several minutes. The installer lands in `app\target\release\bundle\nsis`. For a new version, raise `version` in `app/Cargo.toml` first.
+The first build downloads its parts and takes several minutes. The installer lands in `app\target\release\bundle`, under `nsis` on Windows and `dmg` on a Mac. For a new version, raise `version` in `app/Cargo.toml` first.
+
+Without a Mac, GitHub can build it on one of theirs. The app is started and stopped there as a check, and the `.dmg` is attached to the finished run on the repository's Actions page:
+
+```powershell
+gh workflow run mac.yml
+```
+
+On a private repository this uses your GitHub Actions minutes, and Mac minutes count for more than others.
 
 ## All dependencies
 
@@ -95,7 +123,8 @@ The first build downloads its parts and takes several minutes. The installer lan
 | tauri, tauri-build | 2.13, 2.8 | The desktop window and tray icon | `app/Cargo.toml` |
 | tauri-plugin-dialog | 2 | The question before quitting | `app/Cargo.toml` |
 | tauri-plugin-single-instance | 2.5 | Keeping to one open window | `app/Cargo.toml` |
-| tauri-winrt-notification | 0.9 | Windows notifications | `app/Cargo.toml` |
+| tauri-winrt-notification | 0.9 | Notifications (Windows only) | `app/Cargo.toml` |
+| objc2, block2, objc2-foundation, objc2-user-notifications | 0.6, 0.6, 0.3, 0.3 | Notifications (Mac only) | `app/Cargo.toml` |
 | @tauri-apps/cli | 2.13.1 | Building the installer (build only) | the command above |
 
 `app/Cargo.lock` holds the exact Rust versions. The page and the art need nothing else: the page is plain HTML, CSS and JavaScript, and the art scripts use only Python itself.

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from approvals import describe_change, describe_command, keep_inside, review, visible, workspace_file
+from processes import below
 from store import Store, claim_town
 
 
@@ -81,7 +82,6 @@ class ApprovalTest(unittest.TestCase):
         self.assertIn("p\\u0430ypal.com", describe_command("curl p\u0430ypal.com")[1])
         self.assertNotIn("Warning", describe_command("echo \\u00e9")[1])
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows only")
     def test_stopping_ends_commands_but_not_the_town(self):
         script = (
             "import subprocess, sys; from processes import end_children, end_children_with_me; end_children_with_me();"
@@ -93,7 +93,6 @@ class ApprovalTest(unittest.TestCase):
         )
         self.assertEqual(run.stdout.strip(), "town still here", run.stderr)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows only")
     def test_commands_end_when_the_town_is_killed(self):
         town = subprocess.Popen(
             [sys.executable, "-c",
@@ -104,6 +103,37 @@ class ApprovalTest(unittest.TestCase):
         town.stdout.readline()  # the command is running
         town.kill()
         town.communicate(timeout=10)  # only returns once the command has let go of the pipe too
+
+    @unittest.skipIf(sys.platform == "win32", "a Windows job needs no notes")
+    def test_a_command_is_found_after_its_agent_has_ended(self):
+        agent = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True); input()"
+        script = (
+            "import subprocess, sys, time; from processes import end_children, end_children_with_me, note_children;"
+            f"end_children_with_me(); agent = subprocess.Popen([sys.executable, '-c', {agent!r}], stdin=subprocess.PIPE);"
+            "time.sleep(1); note_children(); agent.kill(); agent.wait(); end_children()"
+        )
+        # Returns only once the command has let go of the output too, so it times out if one was missed.
+        run = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, timeout=15, cwd=Path(__file__).parent
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_only_the_towns_own_processes_are_below_it(self):
+        listing = "\n".join(
+            [
+                "  1   0 Ss   Mon Dec 21 09:00:00 2026",
+                " 10   1 S    Mon Dec 21 10:00:00 2026",  # the town
+                " 11  10 S    Mon Dec 21 10:00:01 2026",  # its agent
+                " 12  11 S+   Mon Dec 21 10:00:02 2026",  # the agent's command
+                " 13  10 Z    Mon Dec 21 10:00:03 2026",  # already ended
+                " 14   1 S    Mon Dec 21 10:00:04 2026",  # a command that has lost its agent
+                " 15  14 S    Mon Dec 21 10:00:05 2026",  # and what it started
+                " 16   1 S    Mon Dec 21 11:00:00 2026",  # somebody else's, on a pid the town once had
+                " 17   1 S    Mon Dec 21 10:00:06 2026",  # somebody else's
+            ]
+        )
+        seen = {14: "Mon Dec 21 10:00:04 2026", 16: "Mon Dec 21 10:00:07 2026", 99: "Mon Dec 21 10:00:08 2026"}
+        self.assertEqual(sorted(below(10, listing, seen)), [11, 12, 14, 15])
 
     def test_first_answer_wins(self):
         approval_id = self.store.request_approval(self.task_id, "Create note.txt", "+hi")

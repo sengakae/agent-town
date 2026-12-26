@@ -20,7 +20,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from processes import end_children, end_children_with_me
+from processes import end_children, end_children_with_me, note_children
 from store import Store, claim_town
 from town import DATABASE, LOCK, ROOT, SPECIALISTS, ask, make_folders, start_new_chat
 from usage import read_usage
@@ -59,6 +59,7 @@ async def read_json(request) -> dict:
 
 
 async def stop_tasks(tasks: list[asyncio.Task]) -> None:
+    note_children()
     for task in tasks:
         task.cancel()
     if tasks:
@@ -236,6 +237,8 @@ def main() -> None:
     except RuntimeError as error:
         sys.exit(str(error))
     door = socket.socket()
+    if sys.platform != "win32":  # or a restart is refused for a minute; on Windows it would let two towns share the port
+        door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         door.bind((HOST, PORT))
     except OSError as error:

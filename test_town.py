@@ -31,16 +31,19 @@ def raises(error):
 class FoldersTest(unittest.TestCase):
     def test_only_the_packaged_town_keeps_data_outside_its_own_folder(self):
         self.assertEqual(data_folders(), (ROOT, ROOT / "workspace"))
-        with mock.patch("sys.frozen", True, create=True), mock.patch.dict(os.environ, LOCALAPPDATA="C:\\local"):
-            data, workspace = data_folders()
-        self.assertEqual(data, Path("C:\\local/Agent town data"))
-        self.assertEqual(workspace, Path.home() / "Agent town")
+        for platform, local in (("win32", Path("local")), ("darwin", Path.home() / "Library/Application Support")):
+            with (
+                mock.patch("sys.frozen", True, create=True),
+                mock.patch("sys.platform", platform),
+                mock.patch.dict(os.environ, LOCALAPPDATA="local"),
+            ):
+                self.assertEqual(data_folders(), (local / "Agent town data", Path.home() / "Agent town"))
 
     def test_problems_the_user_can_fix_are_explained(self):
         store = Store(":memory:")
         self.addCleanup(store.close)
         for error, told, session in (
-            (CLINotFoundError("cli_path=..."), "not installed on this PC", "s1"),
+            (CLINotFoundError("cli_path=..."), "not installed on this computer", "s1"),
             (ResultError("Not logged in: Please run /login"), "not signed in", "s1"),
             (ResultError("No conversation found with session ID: s1"), "no longer has this conversation", None),
         ):

@@ -167,7 +167,7 @@ aside pre {
   border-radius: 4px;
   background: var(--shade);
   color: var(--moon);
-  font: .875rem/1.5 "Cascadia Mono", Consolas, monospace;
+  font: .875rem/1.5 "Cascadia Mono", Consolas, Menlo, monospace;
   /* Wrapped, so nothing can be approved while sitting off-screen. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;

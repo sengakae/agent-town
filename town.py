@@ -33,7 +33,9 @@ ROOT = Path(__file__).parent
 def data_folders() -> tuple[Path, Path]:
     """Where chats are kept and where the Builder works. An update replaces the packaged program's own folder."""
     if getattr(sys, "frozen", False):  # set by PyInstaller
-        return Path(os.environ["LOCALAPPDATA"]) / "Agent town data", Path.home() / "Agent town"
+        mac = sys.platform == "darwin"
+        local = Path.home() / "Library/Application Support" if mac else Path(os.environ["LOCALAPPDATA"])
+        return local / "Agent town data", Path.home() / "Agent town"
     return ROOT, ROOT / "workspace"
 
 
@@ -102,11 +104,16 @@ Use one delegation per piece of work. If one fails, say so plainly; do not prete
 Finish with a short answer to the user in your own words, in plain text without Markdown."""
 
 
-CLAUDE_MISSING = """Claude Code is not installed on this PC, or only its npm version is, which does not work here.
-To install it, run this in PowerShell: irm https://claude.ai/install.ps1 | iex
+TERMINAL, INSTALL_CLAUDE = (
+    ("PowerShell", "irm https://claude.ai/install.ps1 | iex")
+    if sys.platform == "win32"
+    else ("Terminal", "curl -fsSL https://claude.ai/install.sh | bash")
+)
+CLAUDE_MISSING = f"""Claude Code is not installed on this computer, or only its npm version is, which does not work here.
+To install it, run this in {TERMINAL}: {INSTALL_CLAUDE}
 Then run claude once to sign in, and send your message again."""
-SIGNED_OUT = """Claude Code is not signed in on this PC.
-Run claude in PowerShell, sign in, then send your message again."""
+SIGNED_OUT = f"""Claude Code is not signed in on this computer.
+Run claude in {TERMINAL}, sign in, then send your message again."""
 CHAT_LOST = """Claude Code no longer has this conversation, so your next message starts a new one.
 The orchestrator will not remember what was said above. Send your message again."""
 
