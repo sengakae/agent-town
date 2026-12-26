@@ -131,7 +131,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         door = socket.socket()
         door.bind(("127.0.0.1", 0))
         address = f"127.0.0.1:{door.getsockname()[1]}"
-        with contextlib.redirect_stdout(lines), mock.patch("server.WAITING_SECONDS", 0.01), \
+        with contextlib.redirect_stdout(lines), mock.patch("server.REPORT_SECONDS", 0.01), \
                 mock.patch("town.run_agent", endless):
             server = TownServer(self.store, server_end)
             serving = asyncio.create_task(server.serve([door]))
@@ -141,7 +141,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(printed("waiting 0"), 5)
             message = ("POST", "/api/messages", {"text": "hello"})
             await send(server.config.loaded_app, *message, host=address, origin=f"http://{address}")
-            await asyncio.sleep(0.01)
+            await asyncio.wait_for(printed("working 1"), 5)
             os.close(app_end)
             await asyncio.wait_for(serving, 5)
         self.assertEqual(self.store.chat()[-1]["kind"], "stopped")

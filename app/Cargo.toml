@@ -11,8 +11,10 @@ default = ["tauri/custom-protocol"]
 tauri-build = "2.8"
 
 [dependencies]
-tauri = "2.13"
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2.5"
+tauri-winrt-notification = "0.9"
 
 [profile.release]
 strip = true

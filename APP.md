@@ -2,7 +2,7 @@
 
 A Tauri app that wraps Agent town for one person on several Windows PCs. Each PC uses its own Claude Code and login.
 
-**Status:** steps 1 to 3 are done. Steps 4 and 5 are not started.
+**Status:** steps 1 to 4 are done. Step 5 is not started.
 
 ## Why
 
@@ -40,9 +40,10 @@ Agent town.exe (Tauri: window, tray, notifications)
 
 | Moment | What happens |
 |---|---|
-| Something needs you | The server prints a line. The app shows a notification and marks the tray icon. Clicking the tray icon opens the window. Opening it from the notification itself is unconfirmed in Tauri on Windows. |
-| Closing the window | Hides it to the tray. Agents keep working. |
+| Something needs you | The server prints a line. The tray icon gets a yellow dot, and if you are not already looking at the window, the app shows a notification. Clicking either opens the window. |
+| Closing the window | Hides it to the tray. Agents keep working. If the server has already stopped, closing really quits. |
 | Quit in the tray menu | Asks first if a request is running, then stops everything. |
+| The server stops by itself | The window says why, and a notification points to it. |
 | The app crashes | The server sees its input close and exits. Its agents and commands already end with it. |
 | Opening the app twice | Brings the first window forward. |
 | Claude Code missing or signed out | The window says so and shows what to do. |
@@ -52,10 +53,10 @@ Agent town.exe (Tauri: window, tray, notifications)
 | File | Change |
 |---|---|
 | `town.py` (done) | Keep data outside the program folder when packaged. Run from the project, everything stays where it is now. Explain a missing or signed-out Claude Code in plain words. |
-| `server.py` (done) | With `--app`: print `ready <address>` once the page answers, print `waiting <count>` when the number of waiting approvals changes, and exit when the app closes its input. If it cannot start, it says why on the error output and exits with code 1. |
+| `server.py` (done) | With `--app`: print `ready <address>` once the page answers, print `working <0 or 1>` when a request starts or ends and `waiting <count>` when the number of waiting approvals changes, and exit when the app closes its input. If it cannot start, it says why on the error output and exits with code 1. |
 | `town-server.spec` | Package the server with PyInstaller, as a folder, without the SDK's bundled `claude.exe`. |
 | `app/` | The Tauri project: `src/main.rs` starts, shows and stops the server; `pages/` is what the window shows before the server is ready or when it fails. |
-| `art/icon.py` | Makes the app's icon from the lamplighter. |
+| `art/icon.py` | Makes the app's icon and the two tray icons from the lamplighter. |
 
 `python server.py` in a browser keeps working as it does today.
 
@@ -88,8 +89,9 @@ Each step ends with something that can be tried.
 2. **Prepare the server.** The changes to `town.py` and `server.py`, with tests. *Done when* the server exits by itself when its input closes, and the browser version is unchanged.
    **Done 2026-12-26.** Started and stopped through a pipe, as the app will do it: ready in about a second, and gone within 3 seconds of the pipe closing, even during a command.
 3. **The window.** Tauri starts the server, waits, opens the page and stops it. *Done when* quitting, and killing the app in Task Manager, both leave no process behind during a running command.
-   **Done 2026-12-26.** The page opens in under 2 seconds. Closing the window during a command left nothing running, and so did killing the app while idle. Until step 4 adds the tray, closing the window quits without asking.
+   **Done 2026-12-26.** The page opens in under 2 seconds. Closing the window during a command left nothing running, and so did killing the app while idle.
 4. **Tray and notifications.** *Done when* an approval raises a notification while the window is hidden, and the tray icon opens the window on it.
+   **Done 2026-12-26.** Windows received the notification while the window was hidden, but showed no pop-up on this PC during the test, so clicking one still needs a check by hand. Until step 5 installs the app, notifications say they come from Windows PowerShell, because Windows only shows names an installer registered.
 5. **Installer.** *Done when* it installs, runs and uninstalls on a second PC that has never had Python.
 
 ## Updating

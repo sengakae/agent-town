@@ -1,4 +1,4 @@
-"""Makes the desktop app's icon from the lamplighter. Run with: python art/icon.py"""
+"""Makes the desktop app's icons from the lamplighter. Run with: python art/icon.py"""
 import struct
 from pathlib import Path
 
@@ -9,6 +9,9 @@ SCALE = 8  # 256 pixels, the largest size Windows icons use
 WALL = "2f4060ff"
 CLEAR = "00000000"
 CORNER = 3  # pixels cut off each corner
+LANTERN = "ffc44dff"
+DOT_CENTRE = 23.5
+DOT_RADIUS = 7
 
 art = Path(__file__).parent
 figure = [line[2:] for line in (art / "orchestrator-idle.txt").read_text().split()][:30]
@@ -22,10 +25,24 @@ def colour(x: int, y: int) -> str:
     return WALL if letter == "." else COLOURS[letter]
 
 
-picture = png([[colour(x, y) for x in range(SIZE)] for y in range(SIZE)], SCALE)
+def with_dot(x: int, y: int) -> str:
+    """The same icon with a lit lantern in the corner: something needs you."""
+    distance = (x - DOT_CENTRE) ** 2 + (y - DOT_CENTRE) ** 2
+    if distance <= DOT_RADIUS**2:
+        return LANTERN
+    return COLOURS["K"] if distance <= (DOT_RADIUS + 1.5) ** 2 else colour(x, y)
+
+
+def draw(pixel, scale: int) -> bytes:
+    return png([[pixel(x, y) for x in range(SIZE)] for y in range(SIZE)], scale)
+
+
+picture = draw(colour, SCALE)
 # An .ico with one picture: a file header, one entry (0 means 256 pixels), then the PNG itself.
 header = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", 0, 0, 0, 0, 1, 32, len(picture), 22)
 target = art.parent / "app" / "icons" / "icon.ico"
 target.parent.mkdir(exist_ok=True)
 target.write_bytes(header + picture)
-print(f"Drew {target.name}")
+(target.parent / "tray.png").write_bytes(draw(colour, 1))
+(target.parent / "tray-waiting.png").write_bytes(draw(with_dot, 1))
+print("Drew icon.ico, tray.png and tray-waiting.png")

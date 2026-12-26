@@ -29,7 +29,7 @@ HOST = "127.0.0.1"
 PORT = 8765
 MAX_MESSAGE_CHARS = 20_000
 STOP_SECONDS = 2
-WAITING_SECONDS = 1
+REPORT_SECONDS = 1
 USAGE_SECONDS = 120
 SECURITY_HEADERS = {
     # frame-ancestors stops another site from hiding this page under a decoy and stealing an Approve click.
@@ -164,7 +164,7 @@ def create_app(store: Store) -> Starlette:
         yield
         await stop_tasks([task for task in (current, usage_check) if task and not task.done()])
 
-    return Starlette(
+    app = Starlette(
         routes=[
             Route("/api/state", get_state),
             Route("/api/tasks/{task_id:int}", get_task),
@@ -181,18 +181,21 @@ def create_app(store: Store) -> Starlette:
         exception_handlers={HTTPException: show_error},
         lifespan=lifespan,
     )
+    app.state.busy = busy
+    return app
 
 
 class TownServer(uvicorn.Server):
     """Serves the page. Given the desktop app's end of a pipe, it also reports to the app and stops with it.
 
-    The app reads two kinds of line: "ready <address>" once, then "waiting <count>" whenever the count changes.
+    The app reads "ready <address>" once. Then, whenever one changes, "working <0 or 1>" while a request is being
+    answered, and "waiting <count>" for approvals.
     """
 
     def __init__(self, store: Store, app_pipe: int | None = None):
-        super().__init__(
-            uvicorn.Config(create_app(store), log_level="warning", timeout_graceful_shutdown=STOP_SECONDS)
-        )
+        app = create_app(store)
+        super().__init__(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=STOP_SECONDS))
+        self.busy = app.state.busy
         self.store = store
         self.app_pipe = app_pipe
 
@@ -204,7 +207,7 @@ class TownServer(uvicorn.Server):
             return
         print(f"ready {address}", flush=True)
         threading.Thread(target=self._stop_with_app, daemon=True).start()
-        self.reporting = asyncio.create_task(self._report_waiting())
+        self.reporting = asyncio.create_task(self._report())
 
     def _stop_with_app(self) -> None:
         with contextlib.suppress(OSError):  # a broken pipe also means the app is gone
@@ -212,14 +215,15 @@ class TownServer(uvicorn.Server):
                 pass
         self.should_exit = True
 
-    async def _report_waiting(self) -> None:
-        reported = 0
+    async def _report(self) -> None:
+        reported = {"working": 0, "waiting": 0}
         while not self.should_exit:
-            waiting = len(self.store.pending_approvals())
-            if waiting != reported:
-                print(f"waiting {waiting}", flush=True)
-                reported = waiting
-            await asyncio.sleep(WAITING_SECONDS)
+            now = {"working": int(self.busy()), "waiting": len(self.store.pending_approvals())}
+            for name, value in now.items():
+                if value != reported[name]:
+                    print(f"{name} {value}", flush=True)
+            reported = now
+            await asyncio.sleep(REPORT_SECONDS)
 
 
 def main() -> None:
