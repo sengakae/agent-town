@@ -14,3 +14,11 @@ build/
 dist/
 app/target/
 app/gen/
+
+# Planning notes for AI
+/APP.md
+/ART.md
+PLAN.md
+*-plan.md
+*-design.md
+docs/
