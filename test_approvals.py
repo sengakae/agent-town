@@ -98,7 +98,7 @@ class ApprovalTest(unittest.TestCase):
             [sys.executable, "-c",
              "import subprocess, sys, time; from processes import end_children_with_me; end_children_with_me();"
              "subprocess.Popen([sys.executable, '-c', 'import time; print(1, flush=True); time.sleep(30)']); time.sleep(30)"],
-            stdout=subprocess.PIPE, cwd=Path(__file__).parent,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, cwd=Path(__file__).parent,
         )
         town.stdout.readline()  # the command is running
         town.kill()
@@ -121,19 +121,20 @@ class ApprovalTest(unittest.TestCase):
     def test_only_the_towns_own_processes_are_below_it(self):
         listing = "\n".join(
             [
-                "  1   0 Ss   Mon Dec 21 09:00:00 2026",
-                " 10   1 S    Mon Dec 21 10:00:00 2026",  # the town
-                " 11  10 S    Mon Dec 21 10:00:01 2026",  # its agent
-                " 12  11 S+   Mon Dec 21 10:00:02 2026",  # the agent's command
-                " 13  10 Z    Mon Dec 21 10:00:03 2026",  # already ended
-                " 14   1 S    Mon Dec 21 10:00:04 2026",  # a command that has lost its agent
-                " 15  14 S    Mon Dec 21 10:00:05 2026",  # and what it started
-                " 16   1 S    Mon Dec 21 11:00:00 2026",  # somebody else's, on a pid the town once had
-                " 17   1 S    Mon Dec 21 10:00:06 2026",  # somebody else's
+                "  1   0   1 Ss   Mon Dec 21 09:00:00 2026",
+                " 10   1  10 S    Mon Dec 21 10:00:00 2026",  # the town
+                " 11  10  10 S    Mon Dec 21 10:00:01 2026",  # its agent
+                " 12  11  12 S+   Mon Dec 21 10:00:02 2026",  # the agent's command, in a group of its own
+                " 13  10  10 Z    Mon Dec 21 10:00:03 2026",  # already ended
+                " 14   1  14 S    Mon Dec 21 10:00:04 2026",  # a command seen before that has lost its agent
+                " 15  14  14 S    Mon Dec 21 10:00:05 2026",  # and what it started
+                " 16   1  16 S    Mon Dec 21 11:00:00 2026",  # somebody else's, on a pid the town once had
+                " 17   1  17 S    Mon Dec 21 10:00:06 2026",  # somebody else's
+                " 18   1  10 S    Mon Dec 21 10:00:09 2026",  # never seen, but in the town's group
             ]
         )
         seen = {14: "Mon Dec 21 10:00:04 2026", 16: "Mon Dec 21 10:00:07 2026", 99: "Mon Dec 21 10:00:08 2026"}
-        self.assertEqual(sorted(below(10, listing, seen)), [11, 12, 14, 15])
+        self.assertEqual(sorted(below(10, listing, seen)), [11, 12, 14, 15, 18])
 
     def test_first_answer_wins(self):
         approval_id = self.store.request_approval(self.task_id, "Create note.txt", "+hi")

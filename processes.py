@@ -112,6 +112,10 @@ def _start_watcher() -> None:
     """Leave a small process behind that outlives this one just long enough to end what it started."""
     global _pipe_to_watcher
     town = os.getpid()
+    # What the town starts joins its process group, so it can be found even if the watcher never saw it. Leading a
+    # new group would cost a terminal its Ctrl+C, but a shell has already made the town the leader of one there.
+    if os.getpgrp() != town and not os.isatty(0):
+        os.setpgid(0, 0)
     closed_with_town, _pipe_to_watcher = os.pipe()
     if child := os.fork():
         os.waitpid(child, 0)
@@ -132,7 +136,7 @@ def _watch(town: int, closed_with_town: int) -> None:
     # Let go of everything else the town had open, above all its port and its own end of the pipe.
     os.closerange(3, closed_with_town)
     os.closerange(closed_with_town + 1, 256)
-    # shortcut: a command that starts and loses its agent within one second of a crash is missed
+    # shortcut: a command in a group of its own that also loses its agent within a second of starting is missed
     while not select.select([closed_with_town], [], [], WATCH_SECONDS)[0]:
         _look(town)
     _end_all(lambda: _look(town), signal.SIGKILL)
@@ -141,7 +145,7 @@ def _watch(town: int, closed_with_town: int) -> None:
 def _look(town: int) -> list[int]:
     """The processes below the town now, including those whose parent has ended since the last look."""
     global _seen
-    with subprocess.Popen(["ps", "-axo", "pid=,ppid=,stat=,lstart="], stdout=subprocess.PIPE) as ps:
+    with subprocess.Popen(["ps", "-axo", "pid=,ppid=,pgid=,stat=,lstart="], stdout=subprocess.PIPE) as ps:
         listing = ps.stdout.read().decode(errors="replace")
     if ps.returncode:
         raise RuntimeError("The list of running processes is not available.")
@@ -151,16 +155,18 @@ def _look(town: int) -> list[int]:
 
 
 def below(town: int, listing: str, seen: dict[int, str]) -> dict[int, str]:
-    """Pids and start times of everything below the town in a ps listing, or below something seen there before."""
-    children, started = {}, {}
+    """Pids and start times of everything in a ps listing that is below the town, in its group, or below one seen."""
+    children, started, group = {}, {}, []
     for line in listing.splitlines():
-        pid, parent, state, start = line.split(None, 3)
+        pid, parent, leader, state, start = line.split(None, 4)
         if state.startswith("Z"):
             continue  # already ended, only not collected yet
         started[int(pid)] = start
         children.setdefault(int(parent), []).append(int(pid))
+        if int(leader) == town:
+            group.append(int(pid))
     # A pid gets reused, so one seen before only counts if it also started at the same time.
-    to_visit = [town, *(pid for pid, start in seen.items() if started.get(pid) == start)]
+    to_visit = [town, *group, *(pid for pid, start in seen.items() if started.get(pid) == start)]
     found = {}
     while to_visit:
         pid = to_visit.pop()
