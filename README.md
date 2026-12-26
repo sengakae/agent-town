@@ -33,7 +33,7 @@ You need:
 
 ## Install on a Mac
 
-This is new and has not been used on a real Mac yet.
+This is new. It has been built, started and stopped on one of GitHub's Macs, but not yet used with Claude or tried with notifications.
 
 You need macOS 13 or newer on Apple silicon (M1 or later), and [Claude Code](https://code.claude.com/docs/en/setup) from its native installer. macOS brings the rest.
 
