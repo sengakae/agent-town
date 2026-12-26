@@ -8,6 +8,9 @@
     "security": { "csp": "default-src 'self'", "capabilities": [] }
   },
   "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "windows": { "nsis": { "installerHooks": "installer.nsh", "installerIcon": "icons/icon.ico" } },
     "icon": ["icons/icon.ico"],
     "resources": { "../dist/town-server/": "town-server/" }
   }

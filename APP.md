@@ -2,7 +2,7 @@
 
 A Tauri app that wraps Agent town for one person on several Windows PCs. Each PC uses its own Claude Code and login.
 
-**Status:** steps 1 to 4 are done. Step 5 is not started.
+**Status:** steps 1 to 4 are done. Step 5 has an installer that works on the build PC; it still has to be tried on a second PC.
 
 ## Why
 
@@ -64,7 +64,7 @@ Agent town.exe (Tauri: window, tray, notifications)
 
 | What | Where |
 |---|---|
-| Program | `%LOCALAPPDATA%\Programs\Agent town` (no admin rights needed) |
+| Program | `%LOCALAPPDATA%\Agent town` unless you choose another folder (no admin rights needed) |
 | Chats, tasks, approvals | `%LOCALAPPDATA%\Agent town data` (not the installer's own folder) |
 | The Builder's files | `%USERPROFILE%\Agent town` |
 
@@ -80,6 +80,19 @@ To keep this PC's history, copy `town.db` and what is in `workspace/` across onc
 
 This PC has Git, but its Claude Code is the npm version, so it needs the native one too.
 
+## Installing on a PC
+
+1. Install Git for Windows from https://git-scm.com/download/win.
+2. In PowerShell, run `irm https://claude.ai/install.ps1 | iex`, then run `claude` once and sign in.
+3. Run `Agent town_0.1.0_x64-setup.exe`. If Windows warns about it, choose "More info", then "Run anyway".
+4. Open Agent town and check these:
+   - The page opens and the usage bar shows your numbers.
+   - Ask: "Have the builder create hello.txt containing hi, then run: cat hello.txt". Approve both.
+   - Send another request that needs approval and close the window. A notification should appear; clicking it opens the window.
+   - Quit from the tray icon.
+
+If something fails, the reason is usually in the chat or in `%LOCALAPPDATA%\Agent town data\server.log`.
+
 ## Build steps
 
 Each step ends with something that can be tried.
@@ -93,17 +106,18 @@ Each step ends with something that can be tried.
 4. **Tray and notifications.** *Done when* an approval raises a notification while the window is hidden, and the tray icon opens the window on it.
    **Done 2026-12-26.** Windows received the notification while the window was hidden, but showed no pop-up on this PC during the test, so clicking one still needs a check by hand. Until step 5 installs the app, notifications say they come from Windows PowerShell, because Windows only shows names an installer registered.
 5. **Installer.** *Done when* it installs, runs and uninstalls on a second PC that has never had Python.
+   **Built 2026-12-26.** The installer is 15 MB. On the build PC it installed, answered a real request, updated a running copy, and uninstalled, each in about 3 seconds or less, and kept the chats throughout. `installer.nsh` clears the old server files before an update.
 
 ## Updating
 
-Build the installer here and attach it to a release in the private GitHub repository. On the other PC, download and run it over the old one; the installer must stop a running town first. Automatic updates would need a public download address or a small server, which is not worth it for a few PCs.
+Raise `version` in `app/Cargo.toml`, build the installer, and run it on each PC over the old one. It closes a running town first, which stops any request in progress. Automatic updates would need a public download address or a small server, which is not worth it for a few PCs.
 
 ## Risks
 
 | Risk | What we do |
 |---|---|
-| Claude Code updates itself on each PC, while the SDK version is fixed | Tested with 2.1.312 and 2.1.358. The app shows the version it found. The usage bar relies on an unofficial call, so it is the likeliest to break; it then says "unavailable" and the rest works. |
-| Windows warns about an unknown publisher | Expected without a paid certificate. Choose "More info", then "Run anyway". |
+| Claude Code updates itself on each PC, while the SDK version is fixed | Tested with 2.1.312 and 2.1.358. The usage bar relies on an unofficial call, so it is the likeliest to break; it then says "unavailable" and the rest works. |
+| Windows warns about an unknown publisher | Expected without a paid certificate. Choose "More info", then "Run anyway", but only for an installer you built yourself. |
 | Antivirus distrusts packaged Python | Packaging as a folder, not one file, makes this less likely. It also avoids the leftover processes that one-file builds are known for. |
 | Another program already uses port 8765, such as the browser version | The app says so and does not open the page. |
 
@@ -113,11 +127,14 @@ Build the installer here and attach it to a release in the private GitHub reposi
 - Microsoft's C++ build tools and WebView2 (this PC has both).
 - PyInstaller (`requirements-build.txt`), only on the PC that builds.
 
-To build, first the server, then the window (about 6 minutes the first time):
+- Node, for Tauri's installer tool.
+
+To build, first the server, then the installer (about 6 minutes the first time):
 
 ```powershell
 .venv\Scripts\pyinstaller town-server.spec --noconfirm
-cargo build --release --manifest-path app\Cargo.toml
+cd app
+npx @tauri-apps/cli@2.13.1 build
 ```
 
-The result is `app\target\release\agent-town.exe`, which needs the `town-server` folder beside it.
+The installer lands in `app\target\release\bundle\nsis`.
