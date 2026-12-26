@@ -408,17 +408,22 @@ def observatory(mid, foot):
             light = 0.95 - abs((x - mid + 9) / r) * 0.62 - 0.17 * seam + 0.16 * (speck(along // 10, row, 24) - 0.5)
             pixels[x, y] = tone(STONE[1:], light)
     dome = foot - 31
+    shell = {}  # the dome's own pixels
     for y in range(dome - r, dome + 1):
         for x in range(mid - r - 1, mid + r + 1):
             away = math.hypot(x - mid, y - dome)
             if away <= r + 0.5:
                 rib = abs((x - mid) / max(1, math.sqrt(max(1, r * r - (y - dome) ** 2)))) * 4 % 1 < 0.12
                 light = 0.62 - (0.36 * (x - mid) + 0.4 * (y - dome + 12)) / r - 0.2 * rib
-                pixels[x, y] = tone(BLUE, light)
+                shell[x, y] = tone(BLUE, light)
+    pixels.update(shell)
     for y in range(dome - r + 1, dome - 5):  # the open slit
         lean = mid + 6 + (y - dome + r) // 6
         box(pixels, lean, y, lean + 7, y + 1, OUTLINE)
     telescope(pixels, (mid + 8, dome - 12), (mid + 26, dome - 32))
+    for (x, y), colour in shell.items():  # the dome left of the slit stays in front of the telescope
+        if x < mid + 6 + (y - dome + r) // 6:
+            pixels[x, y] = colour
     box(pixels, mid - r - 2, dome, mid + r + 2, dome + 3, STONE[4])
     box(pixels, mid - r - 2, dome, mid + r + 2, dome + 1, STONE[5])
     box(pixels, mid - 6, foot - 17, mid + 6, foot - 1, STONE[5])
