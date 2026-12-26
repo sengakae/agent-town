@@ -418,11 +418,7 @@ def observatory(mid, foot):
     for y in range(dome - r + 1, dome - 5):  # the open slit
         lean = mid + 6 + (y - dome + r) // 6
         box(pixels, lean, y, lean + 7, y + 1, OUTLINE)
-    for i in range(24):  # the telescope looks up at the sky
-        x, y = mid + 9 + i, dome - 14 - i
-        box(pixels, x - 3, y, x + 4, y + 3, STONE[3])
-        pixels[x - 3, y] = pixels[x - 2, y] = STONE[5]
-    box(pixels, mid + 29, dome - 40, mid + 37, dome - 36, STONE[5])
+    telescope(pixels, (mid + 8, dome - 12), (mid + 26, dome - 32))
     box(pixels, mid - r - 2, dome, mid + r + 2, dome + 3, STONE[4])
     box(pixels, mid - r - 2, dome, mid + r + 2, dome + 1, STONE[5])
     box(pixels, mid - 6, foot - 17, mid + 6, foot - 1, STONE[5])
@@ -431,6 +427,35 @@ def observatory(mid, foot):
     for x in (mid - 20, mid + 14):
         window(pixels, x, foot - 20, 5, 8)
     stand(foot, pixels, shadow=6)
+
+
+def telescope(pixels, start, end, narrow=4, wide=10, face=0.6):
+    """A cone from `start` in the dome to `end`, tipped towards us so its lens shows as an ellipse
+    `face` times as deep as it is wide."""
+    length = math.dist(start, end)
+    ux, uy = (end[0] - start[0]) / length, (end[1] - start[1]) / length
+    pad = wide + 2
+    for y in range(min(start[1], end[1]) - pad, max(start[1], end[1]) + pad):
+        for x in range(min(start[0], end[0]) - pad, max(start[0], end[0]) + pad):
+            along = (x - start[0]) * ux + (y - start[1]) * uy
+            across = (y - start[1]) * ux - (x - start[0]) * uy  # below zero: the side the light falls on
+            lens = math.hypot((along - length) / (wide * face), across / wide)
+            if lens <= 1:
+                glint = math.hypot((along - length + 0.2 * wide * face) / 1.6, (across + 0.35 * wide) / 2.2)
+                if lens > 0.75:
+                    pixels[x, y] = OUTLINE if lens > 0.88 or across > 0 else STONE[3]
+                elif glint <= 1:
+                    pixels[x, y] = SHINE
+                else:
+                    pixels[x, y] = tone(WATER, 0.75 - 0.5 * (across / wide + 0.6))
+                continue
+            reach = narrow + (wide - narrow) * along / length
+            if not 0 <= along <= length or abs(across) > reach:
+                continue
+            if abs(across) > reach - 1:  # the tube's edges
+                pixels[x, y] = OUTLINE if across > 0 else STONE[2]
+            else:
+                pixels[x, y] = tone(STONE[1:], 0.6 - 0.45 * across / reach)
 
 
 def workshop(mid, foot):
