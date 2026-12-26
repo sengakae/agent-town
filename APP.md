@@ -2,7 +2,7 @@
 
 A Tauri app that wraps Agent town for one person on several Windows PCs. Each PC uses its own Claude Code and login.
 
-**Status:** steps 1 and 2 are done. Steps 3 to 5 are not started.
+**Status:** steps 1 to 3 are done. Steps 4 and 5 are not started.
 
 ## Why
 
@@ -54,7 +54,8 @@ Agent town.exe (Tauri: window, tray, notifications)
 | `town.py` (done) | Keep data outside the program folder when packaged. Run from the project, everything stays where it is now. Explain a missing or signed-out Claude Code in plain words. |
 | `server.py` (done) | With `--app`: print `ready <address>` once the page answers, print `waiting <count>` when the number of waiting approvals changes, and exit when the app closes its input. If it cannot start, it says why on the error output and exits with code 1. |
 | `town-server.spec` | Package the server with PyInstaller, as a folder, without the SDK's bundled `claude.exe`. |
-| `app/` (new) | The Tauri project. |
+| `app/` | The Tauri project: `src/main.rs` starts, shows and stops the server; `pages/` is what the window shows before the server is ready or when it fails. |
+| `art/icon.py` | Makes the app's icon from the lamplighter. |
 
 `python server.py` in a browser keeps working as it does today.
 
@@ -87,6 +88,7 @@ Each step ends with something that can be tried.
 2. **Prepare the server.** The changes to `town.py` and `server.py`, with tests. *Done when* the server exits by itself when its input closes, and the browser version is unchanged.
    **Done 2026-12-26.** Started and stopped through a pipe, as the app will do it: ready in about a second, and gone within 3 seconds of the pipe closing, even during a command.
 3. **The window.** Tauri starts the server, waits, opens the page and stops it. *Done when* quitting, and killing the app in Task Manager, both leave no process behind during a running command.
+   **Done 2026-12-26.** The page opens in under 2 seconds. Closing the window during a command left nothing running, and so did killing the app while idle. Until step 4 adds the tray, closing the window quits without asking.
 4. **Tray and notifications.** *Done when* an approval raises a notification while the window is hidden, and the tray icon opens the window on it.
 5. **Installer.** *Done when* it installs, runs and uninstalls on a second PC that has never had Python.
 
@@ -105,6 +107,15 @@ Build the installer here and attach it to a release in the private GitHub reposi
 
 ## Needed to build it
 
-- Rust 1.94 or newer. This PC has 1.81.
-- Microsoft's C++ build tools (this PC has the Visual Studio installer; the C++ part is unchecked) and WebView2 (installed).
-- PyInstaller (`requirements-build.txt`), only on the PC that builds. Then: `.venv\Scripts\pyinstaller town-server.spec --noconfirm`
+- Rust 1.94 or newer (this PC has 1.101).
+- Microsoft's C++ build tools and WebView2 (this PC has both).
+- PyInstaller (`requirements-build.txt`), only on the PC that builds.
+
+To build, first the server, then the window (about 6 minutes the first time):
+
+```powershell
+.venv\Scripts\pyinstaller town-server.spec --noconfirm
+cargo build --release --manifest-path app\Cargo.toml
+```
+
+The result is `app\target\release\agent-town.exe`, which needs the `town-server` folder beside it.

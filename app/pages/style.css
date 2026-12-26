@@ -1,0 +1,16 @@
+/* Same colours and font as static/style.css. */
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #22304a;
+  color: #eef2fa;
+  font: 1.1rem/1.5 Bahnschrift, "Segoe UI", sans-serif;
+}
+
+p {
+  max-width: 34rem;
+  padding: 2rem;
+  white-space: pre-line;
+}

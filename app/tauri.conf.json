@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Agent town",
+  "identifier": "local.agent-town",
+  "build": { "frontendDist": "pages" },
+  "app": {
+    "windows": [],
+    "security": { "csp": "default-src 'self'", "capabilities": [] }
+  },
+  "bundle": {
+    "icon": ["icons/icon.ico"],
+    "resources": { "../dist/town-server/": "town-server/" }
+  }
+}

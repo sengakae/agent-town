@@ -12,3 +12,5 @@ __pycache__/
 # Packaged app
 build/
 dist/
+app/target/
+app/gen/
