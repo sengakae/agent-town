@@ -1,0 +1,163 @@
+"""Task table and append-only event log, in one SQLite file."""
+import sqlite3
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    specialist TEXT NOT NULL,
+    brief TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('working', 'done', 'failed')),
+    result TEXT,
+    cost_usd REAL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER REFERENCES tasks(id),
+    actor TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    agent TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvals (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks(id),
+    summary TEXT NOT NULL,
+    preview TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied', 'expired')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    decided_at TEXT
+);
+"""
+CHAT_LIMIT = 200
+
+
+def claim_town(path: str | Path) -> sqlite3.Connection:
+    """Let one process at a time run agents. Keep the result: the lock goes when it closes, even in a crash."""
+    lock = sqlite3.connect(path, timeout=0, isolation_level=None)
+    try:
+        lock.execute("BEGIN EXCLUSIVE")
+    except sqlite3.OperationalError as error:
+        lock.close()
+        raise RuntimeError("Agent town is already running. Use its page, or stop it first.") from error
+    return lock
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self.db = sqlite3.connect(path)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.executescript(SCHEMA)
+
+    def close(self) -> None:
+        self.db.close()
+
+    def log(self, actor: str, kind: str, body: str, task_id: int | None = None) -> None:
+        with self.db:
+            self._insert_event(actor, kind, body, task_id)
+
+    def start_task(self, title: str, specialist: str, brief: str) -> int:
+        with self.db:
+            task_id = self.db.execute(
+                "INSERT INTO tasks (title, specialist, brief, status) VALUES (?, ?, ?, 'working')",
+                (title, specialist, brief),
+            ).lastrowid
+            self._insert_event("orchestrator", "delegated", f"Passed to {specialist}: {title}", task_id)
+        return task_id
+
+    def finish_task(self, task_id: int, status: str, result: str, cost_usd: float | None = None) -> None:
+        with self.db:
+            row = self.db.execute(
+                "UPDATE tasks SET status = ?, result = ?, cost_usd = ?, finished_at = datetime('now')"
+                " WHERE id = ? AND status = 'working' RETURNING specialist",
+                (status, result, cost_usd, task_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"task {task_id} is not in progress")
+            self._insert_event(row["specialist"], status, result, task_id)
+
+    def tasks(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+
+    def task(self, task_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+
+    def events(self, task_id: int) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM events WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
+
+    def chat(self) -> list[sqlite3.Row]:
+        """The current chat, oldest first."""
+        rows = self.db.execute(
+            "SELECT * FROM events WHERE task_id IS NULL AND id >"
+            " (SELECT COALESCE(MAX(id), 0) FROM events WHERE task_id IS NULL AND kind = 'new_chat')"
+            " ORDER BY id DESC LIMIT ?",
+            (CHAT_LIMIT,),
+        ).fetchall()
+        return rows[::-1]
+
+    def request_approval(self, task_id: int, summary: str, preview: str) -> int:
+        with self.db:
+            approval_id = self.db.execute(
+                "INSERT INTO approvals (task_id, summary, preview) VALUES (?, ?, ?)", (task_id, summary, preview)
+            ).lastrowid
+            self._insert_event(self.task(task_id)["specialist"], "asked", summary, task_id)
+        return approval_id
+
+    def settle_approval(self, approval_id: int, status: str, actor: str = "user") -> bool:
+        """Record an answer. Returns False if it was already settled, so the first answer wins."""
+        with self.db:
+            row = self.db.execute(
+                "UPDATE approvals SET status = ?, decided_at = datetime('now')"
+                " WHERE id = ? AND status = 'pending' RETURNING task_id, summary",
+                (status, approval_id),
+            ).fetchone()
+            if row is None:
+                return False
+            self._insert_event(actor, status, row["summary"], row["task_id"])
+        return True
+
+    def approval(self, approval_id: int) -> sqlite3.Row:
+        return self.db.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+
+    def pending_approvals(self) -> list[sqlite3.Row]:
+        return self.db.execute(
+            "SELECT approvals.*, tasks.title AS task_title, tasks.specialist FROM approvals"
+            " JOIN tasks ON tasks.id = task_id WHERE approvals.status = 'pending' ORDER BY approvals.id"
+        ).fetchall()
+
+    def fail_interrupted(self) -> None:
+        """Close whatever a crashed process left open. Only call this while holding the town lock."""
+        for approval in self.pending_approvals():
+            self.settle_approval(approval["id"], "expired", "orchestrator")
+        for task in self.tasks():
+            if task["status"] == "working":
+                self.finish_task(task["id"], "failed", "Interrupted: the town stopped before this finished")
+        chat = self.chat()
+        if chat and chat[-1]["actor"] == "user":
+            self.log("orchestrator", "failed", "Interrupted: the town stopped before this was answered")
+
+    def session(self, agent: str) -> str | None:
+        row = self.db.execute("SELECT session_id FROM sessions WHERE agent = ?", (agent,)).fetchone()
+        return row["session_id"] if row else None
+
+    def save_session(self, agent: str, session_id: str) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?)", (agent, session_id))
+
+    def forget_session(self, agent: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM sessions WHERE agent = ?", (agent,))
+
+    def _insert_event(self, actor: str, kind: str, body: str, task_id: int | None) -> None:
+        self.db.execute(
+            "INSERT INTO events (task_id, actor, kind, body) VALUES (?, ?, ?, ?)",
+            (task_id, actor, kind, body),
+        )

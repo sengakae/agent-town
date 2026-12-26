@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent town</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <section id="usage" aria-label="Claude usage"></section>
+
+  <nav aria-label="Agents and tasks">
+    <h1>Agent town</h1>
+    <h2>Agents</h2>
+    <ul id="agents"></ul>
+    <h2>Tasks</h2>
+    <ul id="tasks"></ul>
+  </nav>
+
+  <main>
+    <header>
+      <h2 id="view-title">Chat</h2>
+      <button id="stop" type="button" hidden>Stop</button>
+      <button id="new-chat" type="button">New chat</button>
+    </header>
+    <div id="view" tabindex="0" role="region" aria-labelledby="view-title"></div>
+    <p id="problem" role="alert"></p>
+    <form id="composer">
+      <label for="message">Message the orchestrator</label>
+      <textarea id="message" rows="3" maxlength="20000" required></textarea>
+      <button id="send">Send</button>
+    </form>
+  </main>
+
+  <aside>
+    <ul id="map" aria-label="Town map"></ul>
+    <section id="needs" aria-labelledby="needs-title">
+      <h2 id="needs-title" aria-live="polite">Nothing needs you</h2>
+      <div id="approvals"></div>
+    </section>
+  </aside>
+</body>
+</html>

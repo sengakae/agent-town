@@ -1,0 +1,295 @@
+"use strict";
+
+const POLL_MS = 1000;
+const MISCLICK_GUARD_MS = 700;
+const NEARLY_FULL_PERCENT = 90;
+const EVENT_LABELS = {
+  delegated: "Handed over",
+  tool: "Used a tool",
+  tool_error: "Tool refused or failed",
+  asked: "Asked you",
+  approved: "You approved",
+  denied: "You declined",
+  expired: "Stopped waiting",
+  done: "Finished",
+  failed: "Failed",
+};
+// Where each agent stands on map.png (drawn by art/village.py), as percentages from its left and top edges.
+const PLACES = { orchestrator: [50, 36], researcher: [28, 19], builder: [72, 48] };
+const STATUS_LABELS = { working: "Working", done: "Done", failed: "Failed", waiting: "Needs you", idle: "Idle" };
+
+const $ = (id) => document.getElementById(id);
+const drawn = {}; // what each pane last showed, so an unchanged pane is left alone
+let queueChangedAt = 0;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children); // strings become text, never HTML
+  return node;
+}
+
+function draw(id, data, build) {
+  const key = JSON.stringify(data);
+  if (drawn[id] === key) return false;
+  drawn[id] = key;
+  const pane = $(id);
+  const focusedId = pane.contains(document.activeElement) ? document.activeElement.id : "";
+  pane.replaceChildren(...build());
+  if (focusedId) $(focusedId)?.focus();
+  return true;
+}
+
+function time(utc) {
+  const date = new Date(utc.replace(" ", "T") + "Z");
+  return el("time", { dateTime: date.toISOString(), title: date.toLocaleString() },
+    date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+}
+
+function status(name) {
+  return el("span", { className: `status ${name}` }, STATUS_LABELS[name]);
+}
+
+function capitalize(name) {
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+async function call(path, body) {
+  const options = body && {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new Error("Can't reach the town. Start it with server.py and this page will reconnect.");
+  }
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status });
+  return data;
+}
+
+function selectedTask() {
+  return Number(/^#task-(\d+)$/.exec(location.hash)?.[1]) || null;
+}
+
+function agentsIn(state) {
+  const waiting = new Set(state.approvals.map((a) => a.task_id));
+  return [
+    { name: "orchestrator", description: "The one you talk to.", status: state.busy ? "working" : "idle" },
+    ...state.specialists.map((specialist) => {
+      const active = state.tasks.filter((t) => t.specialist === specialist.name && t.status === "working");
+      const task = active.find((t) => waiting.has(t.id)) ?? active[0]; // the one that needs the user comes first
+      return { ...specialist, task, status: !task ? "idle" : waiting.has(task.id) ? "waiting" : "working" };
+    }),
+  ];
+}
+
+function resetTime(at) {
+  const date = new Date(at);
+  const soon = date - Date.now() < 24 * 60 * 60 * 1000;
+  return date.toLocaleString([], soon ? { hour: "numeric", minute: "2-digit" }
+    : { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
+function drawUsage({ limits, problem }) {
+  draw("usage", [limits, problem], () => {
+    if (!limits) return [el("p", { className: "empty" }, problem ?? "Checking Claude usage.")];
+    if (!limits.length) return [el("p", { className: "empty" }, "This Claude login has no plan limits to show.")];
+    return limits.map((limit) => el("label", { className: limit.percent >= NEARLY_FULL_PERCENT ? "nearly-full" : "" },
+      el("strong", {}, limit.name),
+      el("progress", { max: 100, value: Math.min(limit.percent, 100) }),
+      el("span", {}, `${Math.round(limit.percent)}% used${limit.resets_at ? `, resets ${resetTime(limit.resets_at)}` : ""}`)));
+  });
+}
+
+function drawMap(agents) {
+  draw("map", agents, () => agents.map((agent, index) => {
+    const spot = el("a", {
+      id: `map-${agent.name}`, href: agent.task ? `#task-${agent.task.id}` : "#chat", title: agent.description,
+    },
+      el("span", { className: "circle" }, agent.status === "waiting" ? "!" : agent.name[0].toUpperCase()),
+      el("strong", {}, capitalize(agent.name)),
+      el("span", {}, STATUS_LABELS[agent.status]));
+    const item = el("li", { className: agent.status }, spot);
+    const [left, top] = PLACES[agent.name] ?? [20 + index * 10, 70]; // newcomers line up below the others
+    item.style.left = `${left}%`;
+    item.style.top = `${top}%`;
+    return item;
+  }));
+}
+
+function drawAgents(agents) {
+  draw("agents", [agents, selectedTask()], () => agents.map((agent, index) => {
+    const name = index ? el("span", {}, capitalize(agent.name))
+      : el("a", { href: "#chat", id: "chat-link" }, capitalize(agent.name));
+    if (!index && !selectedTask()) name.setAttribute("aria-current", "page");
+    return el("li", { title: agent.description }, name, status(agent.status));
+  }));
+}
+
+function drawTasks(state) {
+  const waiting = new Set(state.approvals.map((a) => a.task_id));
+  draw("tasks", [state.tasks, [...waiting], selectedTask()], () => {
+    if (!state.tasks.length) return [el("li", { className: "empty" }, "Work you hand out shows up here.")];
+    return state.tasks.map((task) => {
+      const link = el("a", { href: `#task-${task.id}`, id: `task-link-${task.id}` }, task.title);
+      if (task.id === selectedTask()) link.setAttribute("aria-current", "page");
+      return el("li", {}, link, status(waiting.has(task.id) ? "waiting" : task.status));
+    });
+  });
+}
+
+function drawApprovals(state) {
+  const count = state.approvals.length;
+  const title = count ? `${count} ${count === 1 ? "thing needs" : "things need"} you` : "Nothing needs you";
+  if ($("needs-title").textContent !== title) $("needs-title").textContent = title;
+  document.title = count ? `(${count}) Agent town` : "Agent town";
+  document.body.classList.toggle("needs-you", count > 0);
+  const changed = draw("approvals", state.approvals, () => {
+    return state.approvals.map((approval) => el("article", {},
+      el("h3", {}, approval.summary),
+      el("p", {}, `${capitalize(approval.specialist)}, for `,
+        el("a", { href: `#task-${approval.task_id}` }, approval.task_title)),
+      diff(approval.preview),
+      el("div", { className: "answers" },
+        answerButton(approval, "approved", "Approve"),
+        answerButton(approval, "denied", "Decline"))));
+  });
+  if (changed) queueChangedAt = Date.now();
+}
+
+function diff(preview) {
+  const kinds = { "+": "added", "-": "removed", "@": "place" };
+  return el("pre", { tabIndex: 0 }, ...preview.split("\n").map((line) =>
+    el("span", { className: kinds[line[0]] ?? "" }, line + "\n")));
+}
+
+function answerButton(approval, decision, label) {
+  const button = el("button", { type: "button", id: `${decision}-${approval.id}`, className: decision }, label);
+  button.setAttribute("aria-label", `${label}: ${approval.summary}`);
+  button.addEventListener("click", () => {
+    // Cards move up when one is answered, so a double click must not answer the next one unseen.
+    if (Date.now() - queueChangedAt < MISCLICK_GUARD_MS) return;
+    act(() => call(`/api/approvals/${approval.id}`, { decision }));
+  });
+  return button;
+}
+
+function drawChat(state) {
+  const waiting = state.approvals.length > 0;
+  return drawView("Chat", [state.chat, state.busy, waiting], () => {
+    const messages = state.chat.map((event) => el("article", { className: `${event.actor} ${event.kind}` },
+      el("header", {}, el("strong", {}, event.actor === "user" ? "You" : "Orchestrator"), time(event.at)),
+      el("p", {}, event.kind === "failed" ? `That didn't work: ${event.body}` : event.body)));
+    if (state.busy) {
+      messages.push(el("p", { className: "empty" }, waiting ? "Waiting for your answer." : "Working on it."));
+    } else if (!messages.length) {
+      messages.push(el("p", { className: "empty" }, "Ask for something to be looked up, written, or both."));
+    }
+    return messages;
+  });
+}
+
+function drawTask({ task, events }) {
+  return drawView(task.title, [task, events], () => [
+    el("p", { className: "empty" }, `${capitalize(task.specialist)}. ${STATUS_LABELS[task.status]}.`),
+    el("details", {}, el("summary", {}, "Brief"), el("p", {}, task.brief)),
+    el("ol", {}, ...events.map((event) => el("li", { className: event.kind },
+      time(event.at), el("strong", {}, EVENT_LABELS[event.kind] ?? event.kind), eventBody(event)))),
+  ]);
+}
+
+function eventBody(event) {
+  if (event.kind !== "tool") return el("p", {}, event.body);
+  const split = event.body.indexOf(" ");
+  return el("details", {}, el("summary", {}, event.body.slice(0, split)), el("p", {}, event.body.slice(split + 1)));
+}
+
+function drawView(title, data, build) {
+  const view = $("view");
+  const switched = $("view").dataset.hash !== location.hash;
+  const atEnd = view.scrollHeight - view.scrollTop - view.clientHeight < 60;
+  $("view-title").textContent = title;
+  const open = switched ? [] : [...view.querySelectorAll("details")].map((d) => d.open);
+  if (draw("view", [location.hash, data], build)) {
+    view.querySelectorAll("details").forEach((d, i) => { d.open = open[i] ?? false; });
+    if (switched || atEnd) view.scrollTop = view.scrollHeight;
+  }
+  view.dataset.hash = location.hash;
+}
+
+async function refresh() {
+  const taskId = selectedTask();
+  const missing = (error) => {
+    if (error.status !== 404) throw error;
+    location.hash = "chat"; // an old link must not keep approvals from showing
+  };
+  const [state, detail] = await Promise.all([
+    call("/api/state"), taskId && call(`/api/tasks/${taskId}`).catch(missing),
+  ]);
+  if (taskId !== selectedTask()) return; // the user moved on while this loaded
+  const agents = agentsIn(state);
+  drawUsage(state.usage);
+  drawAgents(agents);
+  drawMap(agents);
+  drawTasks(state);
+  drawApprovals(state);
+  if (detail) drawTask(detail);
+  else drawChat(state);
+  $("composer").hidden = $("new-chat").hidden = Boolean(detail);
+  $("send").disabled = $("new-chat").disabled = state.busy;
+  $("stop").hidden = !state.busy;
+}
+
+let lastProblem = "";
+function showProblem(text, fromPolling = false) {
+  if (fromPolling && !text && !lastProblem) return; // keep an action's error until the next action
+  lastProblem = fromPolling ? text : "";
+  if ($("problem").textContent !== text) $("problem").textContent = text;
+}
+
+async function act(action) {
+  try {
+    await action();
+    showProblem("");
+    await refresh();
+    return true;
+  } catch (error) {
+    showProblem(error.message);
+    return false;
+  }
+}
+
+async function poll() {
+  try {
+    await refresh();
+    showProblem("", true);
+  } catch (error) {
+    showProblem(error.message, true);
+  }
+  setTimeout(poll, POLL_MS);
+}
+
+$("composer").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if ($("send").disabled) return;
+  $("send").disabled = true;
+  if (await act(() => call("/api/messages", { text: $("message").value }))) $("message").value = "";
+  else $("send").disabled = false;
+});
+$("message").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  $("composer").requestSubmit();
+});
+$("new-chat").addEventListener("click", () => act(() => call("/api/new-chat", {})));
+$("stop").addEventListener("click", async () => {
+  $("stop").disabled = true;
+  await act(() => call("/api/stop", {}));
+  $("stop").disabled = false;
+});
+window.addEventListener("hashchange", () => act(refresh));
+
+poll();
