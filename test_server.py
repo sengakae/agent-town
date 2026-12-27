@@ -159,20 +159,27 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await send(self.app, "POST", "/api/uploads?name=a.txt", b"x", origin=None))[0], 403)
             self.assertEqual(len(list((Path(folder) / "uploads").iterdir())), 2)
 
-    async def test_workspace_files_download_but_nothing_outside_does(self):
+    async def test_only_files_a_message_links_to_download(self):
         with tempfile.TemporaryDirectory() as root, mock.patch("server.WORKSPACE", Path(root) / "ws"):
             workspace = Path(root) / "ws"
             (workspace / "uploads").mkdir(parents=True)
             (workspace / "uploads" / "ab-notes.html").write_text("<script>x</script>")
             (workspace / "haiku.txt").write_text("quiet")
+            (workspace / "private.txt").write_text("unlinked")
             (Path(root) / "secret.txt").write_text("no")
+            self.store.log("user", "message", "see [notes.html](uploads/ab-notes.html)")
+            task = self.store.start_task("Haiku", "carpenter", "Write haiku.txt")
+            self.store.finish_task(task, "done", "Saved [haiku.txt](./haiku.txt). Not [this](uploads/../private.txt)")
             status, headers, body = await send(self.app, "GET", "/files/uploads/ab-notes.html")
             self.assertEqual((status, body), (200, b"<script>x</script>"))
             self.assertTrue(headers[b"content-disposition"].startswith(b"attachment"))
             self.assertEqual(headers[b"content-security-policy"], b"sandbox")
             self.assertEqual((await send(self.app, "GET", "/files/haiku.txt"))[2], b"quiet")
-            for path in ("/files/../secret.txt", "/files/..%2Fsecret.txt", "/files/", "/files/uploads", "/files/no.pdf"):
+            for path in ("/files/private.txt", "/files/../secret.txt", "/files/..%2Fsecret.txt", "/files/", "/files/uploads"):
                 self.assertEqual((await send(self.app, "GET", path))[0], 404, path)
+            self.store.log("user", "new_chat", "")  # the chat's link goes; a task's result still shows its own
+            self.assertEqual((await send(self.app, "GET", "/files/uploads/ab-notes.html"))[0], 404)
+            self.assertEqual((await send(self.app, "GET", "/files/haiku.txt"))[0], 200)
 
     async def test_stop_cancels_the_running_request(self):
         async def endless(prompt, options, **_callbacks):

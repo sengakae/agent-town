@@ -158,6 +158,11 @@ class Store:
         ).fetchall()
         return rows[::-1]
 
+    def linked_texts(self) -> list[str]:
+        """What the page draws links in: the current chat and each finished task's result."""
+        done = self.db.execute("SELECT body FROM events WHERE kind = 'done' AND task_id IS NOT NULL").fetchall()
+        return [row["body"] for row in (*self.chat(), *done)]
+
     def request_approval(self, task_id: int, summary: str, preview: str) -> int:
         with self.db:
             approval_id = self.db.execute(

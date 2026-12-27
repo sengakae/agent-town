@@ -36,6 +36,7 @@ MAX_DELETE = 500
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_NAME_CHARS = 100
 UPLOADS = "uploads"  # in the workspace, where the agents can open them
+LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")  # the links static/markdown.js draws
 PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}  # no SVG: opened on its own, it could run a script here
 STOP_SECONDS = 2
 REPORT_SECONDS = 1
@@ -173,11 +174,20 @@ def create_app(store: Store) -> Starlette:
             raise HTTPException(404, "There is no such picture in the workspace.")
         return FileResponse(target, headers={"Content-Security-Policy": "sandbox"})
 
+    def linked(target) -> bool:
+        """Whether a message or task result links to this file, read as the page reads it."""
+        return any(
+            workspace_file(WORKSPACE, re.sub(r"^\.?/", "", link)) == target
+            for text in store.linked_texts()
+            for link in LINK.findall(text)
+            if ".." not in link and ":" not in link  # the page shows these as text, not links
+        )
+
     async def get_file(request):
-        """A file from the workspace, such as one the carpenter made or the user attached, as a download."""
+        """A file in the workspace that the chat links to, such as one the carpenter made or the user attached."""
         target = workspace_file(WORKSPACE, request.path_params["path"])
-        if target is None or not target.is_file():
-            raise HTTPException(404, "There is no such file in the workspace.")
+        if target is None or not target.is_file() or not linked(target):
+            raise HTTPException(404, "No message links to that file.")
         # A download, never shown here: a page in the workspace must not run as this one.
         return FileResponse(target, filename=target.name, content_disposition_type="attachment",
                             headers={"Content-Security-Policy": "sandbox"})
