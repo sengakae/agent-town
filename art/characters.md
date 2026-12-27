@@ -53,7 +53,7 @@ All frames are drawn by `art/characters.py`. `static/walk.js` uses them when a v
 
 ## The sheet the page expects
 
-- PNG, 96 x 128, transparent background, not enlarged: the page enlarges it x3.
+- PNG, 96 x 128, transparent background, not enlarged: the page enlarges it x2.
 - 3 columns and 4 rows of 32 x 32 frames, in the order above.
 - In the top middle frame, the figure fills x 8 to 23 and y 3 to 24, counting from 0. The page cuts off anything outside that box, so no tall hats or long poles.
 - With only a standing figure, put it in the top middle frame and leave the rest empty.
@@ -62,5 +62,5 @@ Image tools rarely keep to an exact grid. Expect to shrink the result with neare
 
 ## Check before accepting
 
-- [ ] You can tell the three apart at 48 x 66 px on the map.
+- [ ] You can tell the three apart at 32 x 44 px on the map.
 - [ ] No lantern yellow: on the page it only ever means "needs you".
