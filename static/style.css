@@ -122,7 +122,7 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
   color: var(--moon);
   list-style: none;
 }
-/* The circle's centre sits on the agent's spot; its name and status hang below. */
+/* The figure stands on the agent's spot; its name and status hang below. */
 #map li { position: absolute; width: 7rem; transform: translate(-50%, -1.5rem); }
 #map a { display: grid; justify-items: center; line-height: 1.25; text-decoration: none; }
 #map a:focus-visible { outline-color: var(--moon); }
@@ -138,7 +138,30 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
   background: var(--wall);
   font-size: 1.25rem;
 }
-.working .circle { border-color: var(--moon); background: var(--moon); color: var(--shade); animation: busy 1.6s ease-in-out infinite; }
+/* The front-facing, standing figure (16 x 22 pixels) cut from a 3 x 4 sheet of 32 px frames, enlarged x3. */
+.sprite {
+  position: relative;
+  width: 3rem;
+  height: 4.125rem;
+  margin: -1.125rem 0 .25rem; /* feet where the circle's foot was */
+  background: -7.5rem -.5625rem / 18rem 24rem no-repeat;
+  image-rendering: pixelated;
+}
+.waiting .sprite::before {
+  content: "!";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  width: 1.5rem;
+  border-radius: 4px;
+  background: var(--lantern);
+  color: #1d1a10;
+  font-weight: 700;
+  text-align: center;
+  transform: translateX(-50%);
+}
+.working .circle, .working .sprite { animation: busy 1.6s ease-in-out infinite; }
+.working .circle { border-color: var(--moon); background: var(--moon); color: var(--shade); }
 .waiting .circle { border-color: var(--lantern); background: var(--lantern); color: #1d1a10; font-weight: 700; }
 #map .waiting a > span:last-child { color: var(--lantern); }
 @keyframes busy { 50% { transform: translateY(-.3rem); } }
@@ -196,5 +219,5 @@ aside pre {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .working .circle { animation: none; }
+  .working .circle, .working .sprite { animation: none; }
 }

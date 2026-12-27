@@ -16,6 +16,7 @@ const EVENT_LABELS = {
 };
 // Where each agent stands on map.png (drawn by art/village.py), as percentages from its left and top edges.
 const PLACES = { orchestrator: [50, 36], researcher: [28, 19], builder: [72, 48] };
+const DRAWN = ["orchestrator", "researcher", "builder"]; // agents with a sheet in static/characters/, such as "builder"; the rest get a circle
 const STATUS_LABELS = { working: "Working", done: "Done", failed: "Failed", waiting: "Needs you", idle: "Idle" };
 
 const $ = (id) => document.getElementById(id);
@@ -104,12 +105,21 @@ function drawUsage({ limits, problem }) {
   });
 }
 
+function figure(agent) {
+  if (!DRAWN.includes(agent.name)) {
+    return el("span", { className: "circle" }, agent.status === "waiting" ? "!" : agent.name[0].toUpperCase());
+  }
+  const sprite = el("span", { className: "sprite" });
+  sprite.style.backgroundImage = `url("characters/${agent.name}.png")`;
+  return sprite;
+}
+
 function drawMap(agents) {
   draw("map", agents, () => agents.map((agent, index) => {
     const spot = el("a", {
       id: `map-${agent.name}`, href: agent.task ? `#task-${agent.task.id}` : "#chat", title: agent.description,
     },
-      el("span", { className: "circle" }, agent.status === "waiting" ? "!" : agent.name[0].toUpperCase()),
+      figure(agent),
       el("strong", {}, capitalize(agent.name)),
       el("span", {}, STATUS_LABELS[agent.status]));
     const item = el("li", { className: agent.status }, spot);
