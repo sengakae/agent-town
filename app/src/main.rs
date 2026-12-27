@@ -3,6 +3,7 @@
 #![windows_subsystem = "windows"] // no console window behind the app
 
 mod notifications;
+mod updates;
 
 use std::error::Error;
 use std::fs::{self, File};
@@ -29,6 +30,7 @@ const WINDOW: &str = "main";
 const TRAY: &str = "town";
 const OPEN: &str = "open";
 const QUIT: &str = "quit";
+const UPDATE: &str = "update";
 const TRAY_ICON: Image<'_> = include_image!("icons/tray.png");
 const TRAY_ICON_WAITING: Image<'_> = include_image!("icons/tray-waiting.png");
 // Where each system serves pages/index.html.
@@ -54,10 +56,12 @@ fn main() {
         // Must come first: a second copy hands over to the open window and ends here.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| bring_forward(app)))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Town::default())
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN => bring_forward(app),
             QUIT => quit_or_ask(app),
+            UPDATE => updates::check_now(app),
             _ => {} // the Mac menu bar's own items, such as Copy
         })
         .on_window_event(|window, event| {
@@ -77,6 +81,7 @@ fn main() {
             }
             let handle = app.handle().clone();
             thread::spawn(move || run_server(&handle));
+            updates::watch(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -103,11 +108,12 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
 
 fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, OPEN, "Open Agent town", true, None::<&str>)?;
+    let update = MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?;
     TrayIconBuilder::with_id(TRAY)
         .icon(TRAY_ICON)
         .tooltip("Agent town")
-        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .menu(&Menu::with_items(app, &[&open, &update, &quit])?)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {

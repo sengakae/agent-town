@@ -57,6 +57,12 @@ Closing the window hides it, and agents keep working. The icon in the Windows tr
 
 Updating and uninstalling leave both alone.
 
+## Updates
+
+From version 0.3.0 the app looks for a new version when it starts and once a day, and asks before installing it. You can also choose "Check for updates" in the tray or menu bar icon's menu. It never updates during a request, and it refuses an update that was not signed with this project's key.
+
+To get to 0.3.0 from an older version, run the new installer over it. If Windows asks, choose "Do not uninstall".
+
 ## Run it from the code
 
 These commands are for Windows. On a Mac, use `python3` for the first one and `.venv/bin/` in place of `.venv\Scripts\`.
@@ -102,15 +108,22 @@ cd app
 npx @tauri-apps/cli@2.13.1 build
 ```
 
-The first build downloads its parts and takes several minutes. The installer lands in `app\target\release\bundle`, under `nsis` on Windows and `dmg` on a Mac. For a new version, raise `version` in `app/Cargo.toml` first.
+The first build downloads its parts and takes several minutes. The installer lands in `app\target\release\bundle`, under `nsis` on Windows and `dmg` on a Mac.
 
-Without a Mac, GitHub can build it on one of theirs. The app is started and stopped there as a check, and the `.dmg` is attached to the finished run on the repository's Actions page:
+## Release a new version
 
-```powershell
-gh workflow run mac.yml
-```
+GitHub builds both installers, so you need neither a Mac nor a clean Windows PC.
 
-On a private repository this uses your GitHub Actions minutes, and Mac minutes count for more than others.
+1. Raise `version` in `app/Cargo.toml`, run `cargo update -p agent-town` in `app`, and push.
+2. Start the build. It tests the app on both systems, including a real update, and makes a draft release:
+
+   ```powershell
+   gh workflow run release.yml
+   ```
+
+3. Write what changed in the draft and publish it. Installed copies are offered the update from then on.
+
+The build needs the repository secret `TAURI_SIGNING_PRIVATE_KEY`. Keep a copy of that key somewhere safe: without it, installed copies cannot be updated any more.
 
 ## All dependencies
 
@@ -122,6 +135,7 @@ On a private repository this uses your GitHub Actions minutes, and Mac minutes c
 | pyinstaller | 6.22.3 | Packaging the server (build only) | `requirements-build.txt` |
 | tauri, tauri-build | 2.13, 2.8 | The desktop window and tray icon | `app/Cargo.toml` |
 | tauri-plugin-dialog | 2 | The question before quitting | `app/Cargo.toml` |
+| tauri-plugin-updater, serde_json | 2, 1 | Updates | `app/Cargo.toml` |
 | tauri-plugin-single-instance | 2.5 | Keeping to one open window | `app/Cargo.toml` |
 | tauri-winrt-notification | 0.9 | Notifications (Windows only) | `app/Cargo.toml` |
 | objc2, block2, objc2-foundation, objc2-user-notifications | 0.6, 0.6, 0.3, 0.3 | Notifications (Mac only) | `app/Cargo.toml` |

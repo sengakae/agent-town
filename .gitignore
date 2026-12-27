@@ -14,6 +14,10 @@ build/
 dist/
 app/target/
 app/gen/
+out/
+
+# Never the key that signs updates
+*.key
 
 # Planning notes for AI
 /APP.md

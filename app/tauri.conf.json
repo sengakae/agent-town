@@ -7,6 +7,12 @@
     "windows": [],
     "security": { "csp": "default-src 'self'", "capabilities": [] }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZEQzU0RjRENUY4MzEzQkMKUldTOEU0TmZUVS9GYlMwaWNkQlhUVXM3ZVNFdnpsTXVPcVE3RHdDenV4WWRMY2o4YlhCOUFpek0K",
+      "endpoints": ["https://github.com/sengakae/agent-town/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
