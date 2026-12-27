@@ -23,7 +23,7 @@ function relay(state) {
   const before = new Map(lastState?.tasks.map((task) => [task.id, task.status]));
   const changed = lastState ? state.tasks.filter((task) => before.get(task.id) !== task.status) : []; // nothing is new at first
   lastState = state;
-  if (!state.busy && changed.some((task) => task.status === "failed")) return void visits.splice(0); // you stopped it
+  if (state.chat.at(-1)?.kind === "stopped") return void visits.splice(0); // a task that failed on its own still gets its visit
   if (document.hidden) return; // nobody is watching, and they would have to catch up later
   for (const task of changed.reverse().filter((task) => SPACES[task.specialist])) { // oldest first
     const lines = { ...smallTalk(task.title), ...JSON.parse(task.talk ?? "null") };
