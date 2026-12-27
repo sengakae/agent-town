@@ -72,6 +72,8 @@ def workspace_file(workspace: Path, file_path: str) -> Path | None:
 
 def _resolve_inside(workspace: Path, path: str | Path) -> Path | None:
     root = workspace.resolve()
+    if "\0" in str(path):
+        return None  # no real file has one, and Python 3.13 on Windows stops following links when it meets one
     try:
         target = (root / path).resolve()  # follows links and ..
     except (OSError, ValueError):
