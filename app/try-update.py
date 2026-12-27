@@ -22,6 +22,9 @@ ADDRESS = ("127.0.0.1", 8766)  # as in try-update.json
 OLD = "0.0.1"
 SERVED = OUT.parent / "served"
 if WINDOWS:
+    import winreg
+
+    UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Agent town"
     LOCAL = Path(os.environ["LOCALAPPDATA"])
     PROGRAM = LOCAL / "Agent town" / "agent-town.exe"
 else:
@@ -41,10 +44,18 @@ def install_old() -> None:
 
 
 def installed() -> str:
-    if WINDOWS:
-        command = f"(Get-Item '{PROGRAM}').VersionInfo.ProductVersion"
-        return subprocess.run(["powershell", "-NoProfile", command], capture_output=True, text=True).stdout.strip()
+    if WINDOWS:  # not from the program itself: reading that while the installer replaces it makes the installer fail
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL) as key:
+            return winreg.QueryValueEx(key, "DisplayVersion")[0]
     return plistlib.loads((PROGRAM.parents[1] / "Info.plist").read_bytes())["CFBundleShortVersionString"]
+
+
+def program_version() -> str:
+    """The version of the program file. Only once the installer is done with it."""
+    if not WINDOWS:
+        return installed()
+    command = f"(Get-Item '{PROGRAM}').VersionInfo.ProductVersion"
+    return subprocess.run(["powershell", "-NoProfile", command], capture_output=True, text=True).stdout.strip()
 
 
 def start() -> None:
@@ -153,6 +164,7 @@ def main() -> None:
     wait("it offers the good update", press_first_button)
     wait(f"{version()} is installed", lambda: installed() == version())
     wait("the new version opened by itself and answers", answers)
+    wait(f"its program file is {version()}", lambda: program_version() == version())
     time.sleep(5)
     screenshot("updated.png")
     wait("chats and files are still there", lambda: (DATA / "kept.txt").exists() and (DATA / "town.db").exists())
