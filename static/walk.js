@@ -1,47 +1,45 @@
 "use strict";
 
-// Idle villagers stroll along their own bit of path. With work to do or something to ask, they hurry back to their post.
-// Points are percentages of map.png, like PLACES. Routes stay apart, so names never cover each other on a map at least 576 px wide.
-const STROLLS = {
-  orchestrator: { aside: [48.5, 38], path: [[47.5, 44], [45, 52], [43.5, 59]] },
-  researcher: { aside: [23, 19.5], path: [[33, 21.5], [35.5, 24]] },
-  builder: { aside: [77, 48.5], path: [[66, 46.5], [63, 45.5]] },
+// Idle villagers walk around in their own space and never leave it. With work to do or something to ask, they hurry
+// back to their post. A space is an oval on their paved clearing: its middle and how far it reaches across and down, in
+// percentages of map.png like PLACES. Their names cannot cover each other on a map at least 650 px wide.
+const SPACES = {
+  orchestrator: { middle: [50, 36.8], reach: [5.1, 2.8] },
+  researcher: { middle: [28.1, 19.8], reach: [5.7, 3.1] },
+  builder: { middle: [72.2, 48.7], reach: [5.4, 3.1] },
 };
-const POST = 1; // where a villager's post comes in their route: after the point aside, before the path
 const STROLL_SPEED = 5, HURRY_SPEED = 14; // percent of the map's width a second
 const MAP_HEIGHT = 1.2; // times its width
-const REST_MS = [3000, 11000];
+const REST_MS = [1500, 6000];
 const STEP_MS = 170;
 const POSES = [0, 1, 2, 1]; // columns of the sheet: one foot, standing, the other foot, standing
 const FRONT = 0, LEFT = 1, RIGHT = 2, BACK = 3; // its rows
 const LONGEST_FRAME_S = 0.1; // after a pause, such as a hidden window, go on from the same place
 
 const stillness = matchMedia("(prefers-reduced-motion: reduce)");
-const walkers = Object.fromEntries(Object.entries(STROLLS).map(([name, { aside, path }]) => {
-  const route = [aside, PLACES[name], ...path];
-  return [name, { route, at: route[POST], from: POST, to: POST, restUntil: performance.now() + rest() }];
+const walkers = Object.fromEntries(Object.keys(SPACES).map((name) => {
+  return [name, { at: PLACES[name], goal: PLACES[name], restUntil: performance.now() + rest() }];
 }));
 
 function rest() {
   return REST_MS[0] + Math.random() * (REST_MS[1] - REST_MS[0]);
 }
 
-/** Chooses the next point once the villager has arrived, or turns them round when they are needed. */
-function plan(walker, needed, now) {
-  const { route, from, to } = walker;
-  const fromPost = (point) => Math.abs(point - POST);
-  if (walker.at !== route[to]) {
-    return needed && fromPost(to) > fromPost(from) ? { ...walker, from: to, to: from } : walker;
-  }
-  if (needed) return { ...walker, from: to, to: to + Math.sign(POST - to) };
-  if (from !== to) return { ...walker, from: to, restUntil: now + rest() }; // just arrived
-  if (now < walker.restUntil) return walker;
-  const choices = [to - 1, to + 1].filter((point) => route[point]);
-  return { ...walker, to: choices[Math.floor(Math.random() * choices.length)] };
+function somewhereIn({ middle, reach }) {
+  const angle = Math.random() * 2 * Math.PI, far = Math.sqrt(Math.random()); // spread evenly over the oval
+  return [middle[0] + Math.cos(angle) * far * reach[0], middle[1] + Math.sin(angle) * far * reach[1]];
+}
+
+/** Chooses where to go: the post when needed, otherwise a new spot after each rest. */
+function plan(name, needed, now) {
+  const walker = walkers[name];
+  if (needed) return { ...walker, goal: PLACES[name], restUntil: now + rest() };
+  if (walker.at !== walker.goal) return { ...walker, restUntil: now + rest() }; // rests once there
+  return now < walker.restUntil ? walker : { ...walker, goal: somewhereIn(SPACES[name]) };
 }
 
 function move(walker, distance) {
-  const goal = walker.route[walker.to];
+  const { goal } = walker;
   const across = goal[0] - walker.at[0], down = (goal[1] - walker.at[1]) * MAP_HEIGHT;
   const left = Math.hypot(across, down);
   if (!left) return walker;
@@ -66,17 +64,18 @@ function walk(now) {
     const item = $(`map-${name}`)?.parentElement;
     if (!item) continue;
     if (stillness.matches) {
-      walkers[name] = { ...walkers[name], at: PLACES[name], from: POST, to: POST };
+      walkers[name] = { ...walkers[name], at: PLACES[name], goal: PLACES[name] };
     }
     const needed = !item.classList.contains("idle");
-    const held = !needed && item.matches(":hover, :has(:focus-visible)"); // easy to click
+    const held = !needed && (speeches[name] || item.matches(":hover, :has(:focus-visible)")); // easy to read and click
     const before = walkers[name].at;
     if (!held && !stillness.matches) {
-      walkers[name] = move(plan(walkers[name], needed, now), seconds * (needed ? HURRY_SPEED : STROLL_SPEED));
+      walkers[name] = move(plan(name, needed, now), seconds * (needed ? HURRY_SPEED : STROLL_SPEED));
     }
     const walking = walkers[name].at !== before;
     item.classList.toggle("walking", walking);
     show(item, walkers[name], walking ? walkers[name].view : FRONT, walking ? POSES[Math.floor(now / STEP_MS) % POSES.length] : 1);
+    placeBubble(name);
   }
   requestAnimationFrame(walk);
 }

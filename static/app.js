@@ -119,6 +119,7 @@ function drawMap(agents) {
     const spot = el("a", {
       id: `map-${agent.name}`, href: agent.task ? `#task-${agent.task.id}` : "#chat", title: agent.description,
     },
+      speeches[agent.name]?.node ?? "", // keeps talking when the map is redrawn
       figure(agent),
       el("strong", {}, capitalize(agent.name)),
       el("span", {}, STATUS_LABELS[agent.status]));
@@ -244,6 +245,7 @@ async function refresh() {
   drawUsage(state.usage);
   drawAgents(agents);
   drawMap(agents);
+  relay(state);
   drawTasks(state);
   drawApprovals(state);
   if (detail) drawTask(detail);

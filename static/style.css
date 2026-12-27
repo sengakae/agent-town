@@ -160,6 +160,46 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
   text-align: center;
   transform: translateX(-50%);
 }
+/* What a villager says to another: see speech.js. The tip sits near the corner that data-tip names. */
+.bubble {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+  min-width: 3.5rem;
+  max-width: 11rem;
+  padding: .4rem .7rem;
+  border: 3px solid var(--shade);
+  border-radius: 12px;
+  background: var(--moon);
+  color: var(--shade);
+  font-size: .875rem;
+  line-height: 1.3;
+}
+.bubble > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  width: .7rem;
+  height: .7rem;
+  border: solid var(--shade);
+  border-width: 0 3px 3px 0;
+  background: inherit;
+}
+.bubble[data-tip~="bottom"] { bottom: calc(100% + 1.875rem); }
+.bubble[data-tip~="top"] { top: calc(100% + .75rem); }
+.bubble[data-tip~="left"] { left: calc(50% - 1.5rem); }
+.bubble[data-tip~="right"] { right: calc(50% - 1.5rem); }
+.bubble[data-tip~="bottom"]::after { top: calc(100% - .25rem); transform: rotate(45deg); }
+.bubble[data-tip~="top"]::after { bottom: calc(100% - .25rem); transform: rotate(225deg); }
+.bubble[data-tip~="left"]::after { left: .95rem; }
+.bubble[data-tip~="right"]::after { right: .95rem; }
+#map li:has(.bubble) { z-index: 1; } /* over the other villagers */
 .working .circle, .working:not(.walking) .sprite { animation: busy 1.6s ease-in-out infinite; }
 .working .circle { border-color: var(--moon); background: var(--moon); color: var(--shade); }
 .waiting .circle { border-color: var(--lantern); background: var(--lantern); color: #1d1a10; font-weight: 700; }
