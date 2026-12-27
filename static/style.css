@@ -62,7 +62,7 @@ nav li a:hover, nav li a[aria-current] { text-decoration: underline; text-decora
 .status.working { color: var(--moon); }
 .status.done { color: var(--moss); }
 .status.failed { color: var(--ember); }
-.status.waiting { color: var(--lantern); }
+.status.asking { color: var(--lantern); }
 .empty { color: var(--mist); }
 
 button {
@@ -118,12 +118,19 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
   aspect-ratio: 5 / 6;
   padding: 0;
   transform: translate(-50%, -50%);
-  background: url("map.png") center / cover;
+  background: center / cover;
   color: var(--moon);
   list-style: none;
 }
+#map[data-light="sunrise"] { background-image: url("map-sunrise.png"); }
+#map[data-light="day"] { background-image: url("map-day.png"); }
+#map[data-light="sunset"] { background-image: url("map-sunset.png"); }
+#map[data-light="night"] { background-image: url("map-night.png"); }
 /* The figure stands on the agent's spot; its name and status hang below. */
 #map li { position: absolute; width: 7rem; transform: translate(-50%, -1.5rem); }
+/* Over the empty face on the tower: see clock_face in art/village.py. */
+#map .clock { top: calc(103 / 576 * 100%); left: calc(233 / 480 * 100%); width: calc(15 / 480 * 100%); transform: none; }
+.clock canvas { display: block; width: 100%; image-rendering: pixelated; }
 #map a { display: grid; justify-items: center; line-height: 1.25; text-decoration: none; }
 #map a:focus-visible { outline-color: var(--moon); }
 #map strong, #map a > span:last-child { padding: 0 .4rem; background: var(--shade); font-size: .875rem; }
@@ -147,7 +154,7 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
   background: calc(-1rem - 4rem * var(--pose, 1)) calc(-.375rem - 4rem * var(--view, 0)) / 12rem 16rem no-repeat;
   image-rendering: pixelated;
 }
-.waiting .sprite::before {
+.asking .sprite::before {
   content: "!";
   position: absolute;
   bottom: 100%;
@@ -203,8 +210,8 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
 #map li:has(.bubble) { z-index: 1; } /* over the other villagers */
 .working .circle { animation: busy 1.6s ease-in-out infinite; }
 .working .circle { border-color: var(--moon); background: var(--moon); color: var(--shade); }
-.waiting .circle { border-color: var(--lantern); background: var(--lantern); color: #1d1a10; font-weight: 700; }
-#map .waiting a > span:last-child { color: var(--lantern); }
+.asking .circle { border-color: var(--lantern); background: var(--lantern); color: #1d1a10; font-weight: 700; }
+#map .asking a > span:last-child { color: var(--lantern); }
 @keyframes busy { 50% { transform: translateY(-.3rem); } }
 
 /* Lies over the foot of the village, and only shows when something waits. */

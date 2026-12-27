@@ -1,28 +1,26 @@
-"""Draw the village map, pixel by pixel, into static/map.png. Run with: python art/village.py"""
+"""Draw the village map, pixel by pixel, into static/map-<light>.png, once for each light in lights.py.
+
+Run with: python art/village.py, or name one light: python art/village.py day"""
 import math
 import random
+import subprocess
+import sys
 from pathlib import Path
 
 from draw import png
+from lights import LIGHTS
 
 WIDTH, HEIGHT, SCALE = 480, 576, 3
-OUTLINE = "1a2539"
-DROP = 26  # height of the stone face between the upper and the lower village
-# Each list runs from shadow to light. Lantern yellow is missing on purpose: it means "needs you".
-GRASS = ["1d3637", "234041", "2a4a47", "335850", "4a7763"]
-LEAF = ["16292f", "1c3a3c", "265049", "35665a", "4f8271"]
-BLOSSOM = ["2c2944", "43395f", "5d4d7c", "7d6a9c", "a592bf"]
-PINE = ["14262e", "19333a", "214443", "2e5951", "437464"]
-STONE = ["2a3545", "3b4756", "4c5a66", "5f6d7a", "7a8794", "9ba8b6"]
-WATER = ["223f5e", "2b4d70", "35608a", "5b82a8", "aebbd3"]
-BLUE = ["28324f", "34446b", "46618c", "6783ad"]
-RED = ["452d3d", "663a48", "8a4a55", "aa656d"]
-WOOD = ["33262f", "4a3440", "623f42", "7a5145", "98694f", "b57b5c"]
-PLASTER = ["565d72", "757c91", "959bae", "b4bac9"]
-GLASS, SHINE = "aebbd3", "eef2fa"
+LIGHT = sys.argv[1] if sys.argv[1:] else "night"
+COLOURS = LIGHTS[LIGHT]
+OUTLINE, GLASS, SHINE = (COLOURS[name] for name in ("OUTLINE", "GLASS", "SHINE"))
+GRASS, LEAF, BLOSSOM, PINE, STONE = (COLOURS[name] for name in ("GRASS", "LEAF", "BLOSSOM", "PINE", "STONE"))
+WATER, BLUE, RED, WOOD, PLASTER = (COLOURS[name] for name in ("WATER", "BLUE", "RED", "WOOD", "PLASTER"))
+NEON = {"blue": ["2b6f86", "5fd0e0", "c9f6fa"], "pink": ["7d3a6e", "e070b8", "fbd0ea"]}  # only on the net cafe
 
 # Where agents stand. The page places them by the same spots: see PLACES in static/app.js.
 SQUARE, OBSERVATORY, WORKSHOP = (240, 228), (134, 131), (346, 298)
+LIBRARY, NET_CAFE = (126, 302), (122, 418)  # nobody works in the cafe yet
 
 rng = random.Random(7)
 canvas = [[GRASS[2]] * WIDTH for _ in range(HEIGHT)]
@@ -63,6 +61,10 @@ def dim(colour, by):
     return "".join(f"{int(int(colour[i:i + 2], 16) * by):02x}" for i in (0, 2, 4))
 
 
+def blend(colour, other, by):
+    return "".join(f"{int(int(colour[i:i + 2], 16) * (1 - by) + int(other[i:i + 2], 16) * by):02x}" for i in (0, 2, 4))
+
+
 def box(pixels, x0, y0, x1, y1, colour):
     for y in range(y0, y1):
         for x in range(x0, x1):
@@ -96,11 +98,6 @@ def brush(line, radius):
 
 # --- ground --------------------------------------------------------------------------------------
 
-def ledge(x):
-    """The height of the drop between the upper and the lower village."""
-    return int(354 + 6 * math.sin(x / 38) + 4 * math.sin(x / 17))
-
-
 def lay_out():
     square, observatory, workshop = SQUARE, OBSERVATORY, WORKSHOP
     for line, radius in (
@@ -108,14 +105,14 @@ def lay_out():
         (curve(square, (290, 280), workshop), 9),
         (curve(square, (222, 300), (208, 354), (200, 420), (178, 490), (152, 575)), 11),
         (curve((200, 424), (290, 432), (372, 474), (479, 508)), 9),
-        (curve((188, 236), (140, 262), (96, 268)), 5),
-        (curve((196, 440), (150, 456), (108, 460)), 5),
+        (curve(square, (184, 262), LIBRARY), 7),
+        (curve((200, 424), NET_CAFE), 7),
         (curve((166, 520), (120, 552), (84, 556)), 5),
         (curve((290, 430), (292, 414)), 5),
         (curve((364, 468), (364, 428)), 5),
     ):
         paving.update(dict.fromkeys(brush(line, radius), "cobbles"))
-    for (cx, cy), rx, ry in ((square, 62, 43), (observatory, 47, 31), (workshop, 47, 31)):
+    for (cx, cy), rx, ry in ((square, 62, 43), (observatory, 47, 31), (workshop, 47, 31), (LIBRARY, 43, 27), (NET_CAFE, 38, 20)):
         for y in range(cy - ry, cy + ry + 1):
             for x in range(cx - rx, cx + rx + 1):
                 if math.hypot((x - cx) / rx, (y - cy) / ry) < 1:
@@ -138,7 +135,12 @@ def paint_ground():
                 canvas[y][x] = water_colour(x, y)
             else:
                 canvas[y][x] = grass_colour(x, y)
-    for x, y in list(paving):  # a soft edge where grass meets stone
+    soften(paving)
+
+
+def soften(stones):
+    """A soft edge where grass meets stone."""
+    for x, y in stones:
         if (x, y) not in water and any((x + dx, y + dy) not in paving for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
             canvas[y][x] = STONE[0] if speck(x, y, 2) < 0.7 else GRASS[1]
 
@@ -155,8 +157,6 @@ def water_colour(x, y):
         return OUTLINE
     if any((x + dx, y + dy) not in water and inside(x + dx, y + dy) for dx, dy in ((0, 1), (1, 0), (-1, 0))):
         return WATER[3]
-    if y in range(ledge(x) - 2, ledge(x) + DROP) and x > 400:  # the stream falls over the ledge
-        return WATER[4] if speck(x, y // 5, 6) > 0.45 else WATER[3]
     glint = speck(x // 7, y, 7)
     moonlit = abs(x - 408 - 5 * math.sin(y / 5)) < 7 and y < 130
     if glint > (0.62 if moonlit else 0.965):
@@ -195,36 +195,10 @@ def cobble_colour(x, y):
     return tone(STONE[1:4], speck(gx, gy, 14))
 
 
-def paint_ledge():
-    for x in range(WIDTH):
-        top = ledge(x)
-        for y in range(top, top + DROP):
-            if (x, y) not in water:
-                canvas[y][x] = ledge_colour(x, y - top, (x, y) in paving)
-        for y in range(top + DROP, top + DROP + 7):
-            if (x, y) not in water:
-                canvas[y][x] = dim(canvas[y][x], 0.62)
-
-
-def ledge_colour(x, depth, stairs):
-    if stairs:
-        return STONE[(5, 3, 3, 0)[depth % 4]]
-    if depth < 3 + 3 * speck(x // 2, 0, 16):  # grass hangs over the edge
-        return GRASS[4] if depth < 2 else GRASS[3]
-    row = depth // 6
-    along = x + row * 7
-    if depth % 6 == 5 or along % 14 == 0:
-        return OUTLINE
-    light = 0.95 - 0.7 * depth / DROP + 0.3 * (speck(along // 14, row, 15) - 0.5) + 0.12 * (depth % 6 == 0)
-    return tone(STONE[:5], light)
-
-
 def paint_tufts():
     for _ in range(2600):
         x, y = rng.randrange(3, WIDTH - 3), rng.randrange(3, HEIGHT - 3)
         if any((x + dx, y + dy) in paving or (x + dx, y + dy) in water for dx in (-3, 0, 3) for dy in (-3, 0, 3)):
-            continue
-        if 0 <= y - ledge(x) < DROP + 4:
             continue
         if rng.random() < 0.8:
             for dx, dy in ((-1, -1), (0, 0), (1, -1)):
@@ -260,7 +234,7 @@ def paint_things():
                 canvas[y][x] = colour
 
 
-def tree(x, foot, size, ramp=LEAF):
+def tree(x, foot, size, ramp=LEAF, shown=True):
     pixels = {}
     box(pixels, x - 2, foot - 8, x + 2, foot, WOOD[1])
     box(pixels, x - 2, foot - 8, x - 1, foot, WOOD[3])
@@ -278,10 +252,11 @@ def tree(x, foot, size, ramp=LEAF):
                 light = 0.46 - (px * 0.3 + py * 0.42) / r + 0.28 * (speck(at[0] // 2, at[1] // 2, 20) - 0.5)
                 light -= 0.18 * (oy + py) / size
                 pixels[at] = tone(ramp, light)
-    stand(foot, pixels, shadow=max(2, size // 4))
+    if shown:
+        stand(foot, pixels, shadow=max(2, size // 4))
 
 
-def pine(x, foot, tall):
+def pine(x, foot, tall, shown=True):
     pixels = {}
     box(pixels, x - 1, foot - 5, x + 2, foot, WOOD[1])
     tier = max(6, tall // 5)
@@ -291,7 +266,8 @@ def pine(x, foot, tall):
         for px in range(-int(half), int(half) + 1):
             light = 0.52 - 0.38 * px / half + 0.3 * (speck(x + px, row, 21) - 0.5) - 0.3 * (row % tier > tier - 3)
             pixels[x + px, foot - tall + row] = tone(PINE, light)
-    stand(foot, pixels, shadow=max(2, tall // 11))
+    if shown:
+        stand(foot, pixels, shadow=max(2, tall // 11))
 
 
 def bricks(pixels, x0, y0, x1, y1, ramp=STONE, course=5, length=8):
@@ -382,6 +358,7 @@ def clock_tower(mid, foot):
 
 
 def clock_face(pixels, mid, cy):
+    """Without hands: drawClock in static/app.js adds them, at the real time."""
     for y in range(cy - 11, cy + 12):
         for x in range(mid - 11, mid + 12):
             away = math.hypot(x - mid, y - cy)
@@ -389,10 +366,6 @@ def clock_face(pixels, mid, cy):
                 pixels[x, y] = WOOD[1] if away > 9 else GLASS if away > 7.6 or x > mid + 3 else SHINE
     for dx, dy in ((0, -8), (0, 8), (8, 0), (-8, 0)):
         pixels[mid + dx, cy + dy] = OUTLINE
-    for i in range(6):
-        pixels[mid, cy - i] = OUTLINE
-        if i < 5:
-            pixels[mid + i, cy + i // 2] = OUTLINE
 
 
 def observatory(mid, foot):
@@ -484,6 +457,103 @@ def workshop(mid, foot):
         window(pixels, x, foot - 18, 8, 8)
     roof(pixels, mid, wall - 26, wall + 3, half - 9, half + 5, RED)
     stand(foot, pixels, shadow=5)
+
+
+def library(mid, foot):
+    pixels = {}
+    half, wall = 35, foot - 36
+    bricks(pixels, mid - half, wall, mid + half, foot, course=6, length=10)
+    for x in (mid - 27, mid + 18):  # tall windows with full shelves behind them
+        window(pixels, x, foot - 28, 9, 18)
+        for y in (foot - 21, foot - 15, foot - 10):
+            for i in range(9):
+                box(pixels, x + i, y - 3, x + i + 1, y, (RED[3], BLUE[2], LEAF[4], WOOD[4], BLOSSOM[3])[(i * 3 + y) % 5])
+            box(pixels, x, y, x + 9, y + 1, WOOD[1])
+    box(pixels, mid - 7, foot - 23, mid + 7, foot, STONE[5])
+    box(pixels, mid - 6, foot - 22, mid + 6, foot, WOOD[3])
+    box(pixels, mid - 1, foot - 22, mid + 1, foot, WOOD[1])
+    pixels[mid - 3, foot - 10] = pixels[mid + 2, foot - 10] = GLASS
+    for x in (mid - 35, mid - 14, mid + 10, mid + 31):  # columns
+        for i in range(4):
+            box(pixels, x + i, wall + 2, x + i + 1, foot - 3, STONE[(5, 5, 4, 2)[i]])
+        box(pixels, x - 1, wall, x + 5, wall + 3, STONE[5])
+        box(pixels, x - 1, foot - 5, x + 5, foot - 3, STONE[4])
+    for step in range(3):
+        box(pixels, mid - half - step, foot - 3 + step, mid + half + step, foot - 2 + step, STONE[5 - step])
+    roof(pixels, mid, wall - 22, wall - 1, 24, half + 4, BLOSSOM[:4])
+    for y in range(wall - 21, wall + 1):  # the gable over the door
+        reach = int((y - wall + 21) * 0.95) + 2
+        box(pixels, mid - reach, y, mid + reach, y + 1, STONE[5])
+        box(pixels, mid - reach + 2, y, mid + reach - 2, y + 1, STONE[3])
+    box(pixels, mid - half - 3, wall - 2, mid + half + 3, wall + 1, STONE[4])
+    for side in (-1, 1):  # an open book
+        for i in range(8):
+            x = mid + side * i - (side < 0)
+            box(pixels, x, wall - 11 + (i in (0, 7)), x + 1, wall - 4 + (i == 0), SHINE if side < 0 else GLASS)
+            if i in (2, 3, 4, 5):
+                pixels[x, wall - 9] = pixels[x, wall - 7] = STONE[3]
+    box(pixels, mid - 9, wall - 4, mid + 9, wall - 3, RED[2])
+    stand(foot, pixels, shadow=6)
+
+
+LETTERS = {"N": ("#..#", "##.#", "#.##", "#..#", "#..#"), "E": ("###", "#..", "##.", "#..", "###"),
+           "T": ("###", ".#.", ".#.", ".#.", ".#.")}
+CUP = (".#..#..", "..#..#.", ".......", "#####..", "#####.#", "#####.#", "######.", ".###...")
+
+
+def neon(pixels, x, y, rows, colour):
+    for down, row in enumerate(rows):
+        for along, mark in enumerate(row):
+            if mark == "#":
+                pixels[x + along, y + down] = colour
+
+
+def net_cafe(mid, foot):
+    """Not of this village at all: a flat dark box with neon and screens."""
+    pixels = {}
+    half, wall = 32, foot - 36
+    blue, pink = NEON["blue"], NEON["pink"]
+    for y in range(wall, foot):
+        for x in range(mid - half, mid + half):
+            seam = (x - mid) % 16 == 0 or (y - wall) % 12 == 11
+            pixels[x, y] = tone(BLOSSOM[:3], 0.8 - 0.5 * (x - mid + half) / (2 * half) - 0.25 * seam)
+    box(pixels, mid - half - 2, wall - 3, mid + half + 2, wall, STONE[3])  # the flat roof, with its machines
+    box(pixels, mid - half - 2, wall, mid + half + 2, wall + 1, pink[1])
+    box(pixels, mid - 26, wall - 9, mid - 14, wall - 3, STONE[4])
+    for y in (wall - 8, wall - 6, wall - 4):
+        box(pixels, mid - 25, y, mid - 15, y + 1, STONE[1])
+    box(pixels, mid + 24, wall - 19, mid + 25, wall - 3, STONE[4])
+    for up, reach in ((19, 1), (15, 3), (11, 4)):
+        box(pixels, mid + 24 - reach, wall - up, mid + 25 + reach, wall - up + 1, STONE[4])
+    box(pixels, mid - 11, wall - 13, mid + 18, wall - 1, OUTLINE)  # the sign
+    for x0, y0, x1, y1 in ((-11, 13, 18, 12), (-11, 2, 18, 1), (-11, 13, -10, 1), (17, 13, 18, 1)):
+        box(pixels, mid + x0, wall - y0, mid + x1, wall - y1, blue[0])
+    for x, letter in ((-8, "N"), (-3, "E"), (1, "T")):
+        neon(pixels, mid + x, wall - 9, LETTERS[letter], blue[1])
+    neon(pixels, mid + 8, wall - 11, CUP, pink[1])
+    for x0, x1 in ((mid - 28, mid - 8), (mid + 8, mid + 28)):  # rows of screens behind the glass
+        box(pixels, x0 - 1, foot - 27, x1 + 1, foot - 6, STONE[1])
+        box(pixels, x0, foot - 26, x1, foot - 7, OUTLINE)
+        for i, x in enumerate((x0 + 2, x0 + 11)):
+            glow = (blue, pink)[(i + (x0 > mid)) % 2]
+            box(pixels, x, foot - 21, x + 7, foot - 15, glow[1])
+            box(pixels, x, foot - 21, x + 3, foot - 19, glow[2])
+            box(pixels, x + 1, foot - 17, x + 5, foot - 16, glow[0])
+            box(pixels, x + 3, foot - 15, x + 4, foot - 13, STONE[3])
+        box(pixels, x0, foot - 13, x1, foot - 11, WOOD[3])
+        box(pixels, x0, foot - 26, x1, foot - 25, blue[0])
+    box(pixels, mid - 6, foot - 25, mid + 6, foot, STONE[3])  # sliding doors
+    box(pixels, mid - 5, foot - 24, mid + 5, foot, blue[0])
+    box(pixels, mid - 5, foot - 24, mid - 2, foot - 12, blue[1])
+    box(pixels, mid, foot - 24, mid + 1, foot, OUTLINE)
+    box(pixels, mid - half, foot - 3, mid - 6, foot, STONE[1])
+    box(pixels, mid + 6, foot - 3, mid + half, foot, STONE[1])
+    stand(foot, pixels, shadow=5)
+    for y in range(foot, foot + 14):  # its light on the paving
+        for x in range(mid - 34, mid + 34):
+            fade = 0.34 * (1 - math.hypot((x - mid) / 34, (y - foot) / 14))
+            if fade > 0 and inside(x, y):
+                canvas[y][x] = blend(canvas[y][x], (blue if abs(x - mid) < 9 or x < mid - 18 else pink)[1], fade)
 
 
 def lamp_post(x, foot):
@@ -611,18 +681,17 @@ def bridge_rails():
 # --- planting ------------------------------------------------------------------------------------
 
 BUILT = [  # left, top, right, bottom: nothing grows here
-    (92, 20, 180, 100), (212, 40, 270, 196), (296, 180, 402, 268), (60, 208, 118, 276), (76, 396, 132, 464),
-    (262, 370, 318, 424), (336, 366, 392, 432), (50, 500, 110, 562), (222, 478, 322, 566), (142, 206, 186, 250),
-    (138, 290, 176, 344), (318, 96, 400, 134), (326, 508, 392, 566),
-    (87, 100, 181, 162), (178, 185, 302, 271), (299, 267, 393, 329),  # the three clearings
+    (92, 20, 180, 100), (212, 40, 270, 196), (296, 180, 402, 268), (82, 200, 170, 274), (80, 329, 172, 400),
+    (262, 370, 318, 424), (336, 366, 392, 432), (50, 500, 110, 562), (222, 478, 322, 566), (248, 294, 300, 330),
+    (166, 290, 202, 344), (318, 96, 400, 134), (326, 508, 392, 566),
+    (87, 100, 181, 162), (178, 185, 302, 271), (299, 267, 393, 329), (83, 275, 169, 329), (84, 398, 160, 438), (76, 438, 164, 500),  # the clearings
 ]
+MEADOW = 84  # no trees left of this
 TREE_ROOM = 34  # a tree standing this far below something would still hide it
 
 
 def free(x, foot, room):
     if any(left - room < x < right + room and top < foot < bottom + TREE_ROOM for left, top, right, bottom in BUILT):
-        return False
-    if any(-3 < foot - ledge(at) < DROP + 30 for at in (x - room, x, x + room)):
         return False
     return not any(
         (x + dx, foot + dy) in paving or (x + dx, foot + dy) in water
@@ -642,13 +711,14 @@ def plant():
         if not free(x, foot, room) or any(math.hypot(x - px, (foot - py) * 1.5) < room + 3 for px, py in planted):
             continue
         planted.append((x, foot))
+        shown = x > MEADOW  # still picked there, so that the other trees keep their places
         kind = rng.random()
         if wild and kind < 0.6:
-            pine(x, foot, rng.randrange(30, 46))
+            pine(x, foot, rng.randrange(30, 46), shown)
         elif kind < 0.92:
-            tree(x, foot, rng.randrange(9, 14))
+            tree(x, foot, rng.randrange(9, 14), shown=shown)
         else:
-            tree(x, foot, rng.randrange(9, 12), BLOSSOM)
+            tree(x, foot, rng.randrange(9, 12), BLOSSOM, shown)
 
 
 def scatter():
@@ -659,7 +729,7 @@ def scatter():
             continue
         if any(left - 4 < x < right + 4 and top < y < bottom + 6 for left, top, right, bottom in BUILT):
             continue
-        if -4 < y - ledge(x) < DROP + 8 or rng.random() < 0.72:
+        if rng.random() < 0.72:
             continue
         pixels = {}
         ramp, size = (STONE[1:], rng.uniform(3, 5)) if rng.random() < 0.4 else (LEAF, rng.uniform(4, 7))
@@ -671,42 +741,57 @@ def scatter():
         stand(y, pixels, shadow=2)
 
 
+def pave_west_road():
+    """From the library to the observatory. Laid last, so that everything else keeps its place."""
+    road = brush(curve((100, 296), (78, 290), (62, 250), (60, 208), (66, 166), (80, 142), (104, 126)), 7)
+    things[:] = [thing for thing in things if not road & thing[1].keys()]  # bushes in its way
+    paving.update(dict.fromkeys(road - paving.keys(), "cobbles"))
+    for x, y in road:
+        canvas[y][x] = paving_colour(x, y)
+    soften(road)
+
+
 def build():
     clock_tower(SQUARE[0], 190)
     observatory(OBSERVATORY[0], 96)
     workshop(WORKSHOP[0] + 2, 262)
-    cottage(90, 268, 20, RED)
-    cottage(104, 460, 19, BLUE, -1)
+    library(LIBRARY[0], 272)
+    net_cafe(NET_CAFE[0], 398)
     cottage(292, 420, 20, RED, -1)
     cottage(364, 430, 18, BLUE)
     cottage(80, 556, 20, BLUE)
     cottage(358, 560, 21, RED)
-    stall(162, 246)
-    well(157, 340)
+    stall(268, 326)
+    well(184, 340)
     garden(232, 492, 312, 552)
     logs(394, 292)
     crate(300, 266)
     crate(309, 268, 7)
-    crate(184, 244, 7)
+    crate(289, 327, 7)
     jetty(318, 356, 112)
     rowing_boat(362, 122)
     bridge_rails()
+    for x, foot, size in ((88, 480, 13), (110, 492, 11), (132, 478, 12), (150, 494, 10)):  # below the net cafe
+        tree(x, foot, size)
     for x, foot in (
-        (184, 206), (297, 206), (186, 268), (294, 270), (92, 116), (177, 118), (301, 318), (392, 318),
+        (184, 206), (297, 206), (202, 284), (294, 270), (92, 116), (177, 118), (301, 318), (392, 318), (92, 334), (166, 454),
         (234, 332), (186, 404), (152, 506), (252, 418), (330, 436), (396, 470),
     ):
         lamp_post(x, foot)
 
 
 if __name__ == "__main__":
+    if not sys.argv[1:]:  # each light starts from an empty canvas, so each gets its own run
+        runs = [subprocess.Popen([sys.executable, __file__, light]) for light in LIGHTS]
+        sys.exit(max([run.wait() for run in runs]))
     lay_out()
     paint_ground()
-    paint_ledge()
     paint_tufts()
     build()
     plant()
     scatter()
+    pave_west_road()
     paint_things()
-    target = Path(__file__).parent.parent / "static" / "map.png"
+    target = Path(__file__).parent.parent / "static" / f"map-{LIGHT}.png"
     target.write_bytes(png([[colour + "ff" for colour in row] for row in canvas], SCALE))
     print(f"Drew {target.name}")

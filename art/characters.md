@@ -1,13 +1,13 @@
 # Character prompts
 
-Prompts for our own orchestrator, researcher and builder, in a tiny 16-bit RPG style.
+Prompts for our own orchestrator, researcher, builder and librarian, in a tiny 16-bit RPG style.
 
 Rules for every character: a JRPG sprite with a big rounded head and a slim body; teenager to young adult; human, with the face visible.
 
 ## How to use
 
 1. Paste a character's prompt and pick the best standing figure. Do the orchestrator first.
-2. For the other two, attach the finished orchestrator and add: "Match the pixel size, proportions, outline and shading of the attached figure. Do not copy its face or clothes."
+2. For the others, attach the finished orchestrator and add: "Match the pixel size, proportions, outline and shading of the attached figure. Do not copy its face or clothes."
 3. With a finished figure attached, paste the walking sheet prompt.
 4. Clean up the result to fit the sheet below, and save it as `static/characters/<name>.png`. Then add the name to `DRAWN` in `static/app.js`; until then the agent is a circle.
 
@@ -41,6 +41,16 @@ Rules for every character: a JRPG sprite with a big rounded head and a slim body
 >
 > Plain flat magenta background (#ff00ff). No anti-aliasing, blur, gradients, dithering, ground shadow, scenery, text or watermark. No yellow and no glowing light. Original character design.
 
+## Librarian
+
+> Pixel art sprite of a single tiny game character: a village librarian, about 20. Long, loose brown hair with a soft fringe, large round glasses with thin berry-red frames and shiny pale blue lenses that hide her eyes completely, plum cardigan over a white blouse, long dark slate-violet skirt, dark boots, a green book with a cream label held in both hands against her body. Gentle and bright.
+>
+> Pose: standing still, facing the viewer, arms close to the body, feet together.
+>
+> Style: 16-bit Japanese RPG sprite, big rounded head, slim body, about two heads tall. The figure is only 16 pixels wide and 22 pixels tall, enlarged so every pixel is a large, crisp square on one even grid. The head and hair take up the top 12 rows; the body is narrower than the head, with slim arms and small feet. Each lens is three pixels wide and two tall, white where it shines; no eyes, no nose, almost no mouth. A one-pixel outline, black around the body and a dark shade of the hair's own colour around the hair. Flat colours, two or three shades per material, one small highlight on the hair, light from above. At most 20 colours. Strong contrast, readable at a glance.
+>
+> Plain flat magenta background (#ff00ff). No anti-aliasing, blur, gradients, dithering, ground shadow, scenery, text or watermark. No yellow and no glowing light. Original character design.
+
 ## Walking sheet
 
 All frames are drawn by `art/characters.py`. `static/walk.js` uses them when a villager walks.
@@ -62,5 +72,5 @@ Image tools rarely keep to an exact grid. Expect to shrink the result with neare
 
 ## Check before accepting
 
-- [ ] You can tell the three apart at 32 x 44 px on the map.
+- [ ] You can tell them all apart at 32 x 44 px on the map.
 - [ ] No lantern yellow: on the page it only ever means "needs you".

@@ -1,8 +1,9 @@
 # Agent town
 
-A personal agent harness for Windows and macOS. You talk to one orchestrator, which hands work to two specialists and shows it all as a small pixel-art village.
+A personal agent harness for Windows and macOS. You talk to one orchestrator, which hands work to three specialists and shows it all as a small pixel-art village.
 
-- **Orchestrator:** answers simple questions and passes real work on.
+- **Orchestrator:** chats with you and passes the work on.
+- **Librarian:** answers quick questions from what Claude already knows. When it isn't sure, it passes the question on to the Researcher. It cannot see your files.
 - **Researcher:** searches and reads the web. It cannot see your files.
 - **Builder:** writes files and runs commands in its own folder. Each change and command waits for your approval.
 

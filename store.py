@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     result TEXT,
     cost_usd REAL,
     talk TEXT,
+    asker TEXT NOT NULL DEFAULT 'orchestrator',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT
 );
@@ -57,8 +58,11 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
-        if "talk" not in {column["name"] for column in self.db.execute("PRAGMA table_info(tasks)")}:
-            self.db.execute("ALTER TABLE tasks ADD COLUMN talk TEXT")  # a database from before 0.4.0
+        columns = {column["name"] for column in self.db.execute("PRAGMA table_info(tasks)")}
+        if "talk" not in columns:  # a database from before 0.4.0
+            self.db.execute("ALTER TABLE tasks ADD COLUMN talk TEXT")
+        if "asker" not in columns:  # from before 0.5.0
+            self.db.execute("ALTER TABLE tasks ADD COLUMN asker TEXT NOT NULL DEFAULT 'orchestrator'")
 
     def close(self) -> None:
         self.db.close()
@@ -67,14 +71,16 @@ class Store:
         with self.db:
             self._insert_event(actor, kind, body, task_id)
 
-    def start_task(self, title: str, specialist: str, brief: str, talk: str | None = None) -> int:
+    def start_task(
+        self, title: str, specialist: str, brief: str, talk: str | None = None, asker: str = "orchestrator"
+    ) -> int:
         """talk is what the villagers say about it on the map, as JSON."""
         with self.db:
             task_id = self.db.execute(
-                "INSERT INTO tasks (title, specialist, brief, talk, status) VALUES (?, ?, ?, ?, 'working')",
-                (title, specialist, brief, talk),
+                "INSERT INTO tasks (title, specialist, brief, talk, asker, status) VALUES (?, ?, ?, ?, ?, 'working')",
+                (title, specialist, brief, talk, asker),
             ).lastrowid
-            self._insert_event("orchestrator", "delegated", f"Passed to {specialist}: {title}", task_id)
+            self._insert_event(asker, "delegated", f"Passed to {specialist}: {title}", task_id)
         return task_id
 
     def finish_task(self, task_id: int, status: str, result: str, cost_usd: float | None = None) -> None:

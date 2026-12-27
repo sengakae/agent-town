@@ -1,0 +1,58 @@
+"""The village's colours at each time of day, for village.py. Each list runs from shadow to light.
+
+Lantern yellow is missing on purpose: it means "needs you"."""
+
+LIGHTS = {
+    "sunrise": {
+        "OUTLINE": "2e3350", "GLASS": "f0c8cc", "SHINE": "fff0ea",
+        "GRASS": ["3f5f5c", "4b6f62", "5c8069", "739374", "97ad86"],
+        "LEAF": ["2a4650", "385b58", "4f7561", "6f9170", "a0b288"],
+        "BLOSSOM": ["4f4474", "71609a", "9880b8", "c3a2cc", "ecc9dd"],
+        "PINE": ["263f4c", "31524f", "446a5b", "5f846a", "8ba480"],
+        "STONE": ["4f5370", "676a86", "83839b", "9f9bad", "bdb3bd", "e0cfce"],
+        "WATER": ["54689c", "7483b2", "9d9cc4", "d9b4c8", "fbdcd6"],
+        "BLUE": ["3d4a7c", "53649a", "7182b4", "a3a9cd"],
+        "RED": ["70405a", "96566a", "b8727a", "dc9a94"],
+        "WOOD": ["443046", "62444f", "855b5a", "a37565", "c09278", "deb293"],
+        "PLASTER": ["8e86a0", "b0a4b4", "d2c1c6", "f0ddd8"],
+    },
+    "day": {
+        "OUTLINE": "2a3a4a", "GLASS": "9cc7dd", "SHINE": "f4fbff",
+        "GRASS": ["4f8a4a", "5e9c50", "70ad58", "84bd63", "a3d277"],
+        "LEAF": ["24573c", "2f7044", "45904c", "63ae57", "8fcb6a"],
+        "BLOSSOM": ["5a4a86", "7d64ab", "a283c9", "c9a5e0", "ecd0f5"],
+        "PINE": ["1f4a3c", "2a5f45", "3a7a4e", "529458", "79b168"],
+        "STONE": ["5e6672", "7a828c", "969da3", "b0b5b8", "c8cbca", "e4e5e0"],
+        "WATER": ["2f7fb5", "3f97c9", "58aeda", "8fd0ec", "e6f7fc"],
+        "BLUE": ["34558c", "4470ad", "5d8dc8", "8bb3e0"],
+        "RED": ["83383f", "ab4a4a", "c9625a", "e08a78"],
+        "WOOD": ["4e3530", "6e4a3c", "8f5f45", "ad7850", "c9945f", "e2b27b"],
+        "PLASTER": ["b3ab9f", "d3cbbc", "e9e3d4", "f8f4ea"],
+    },
+    "sunset": {
+        "OUTLINE": "2b2440", "GLASS": "f2a98c", "SHINE": "ffdcc0",
+        "GRASS": ["3d4f4a", "4c5f4a", "61704b", "7d8450", "a89c5e"],
+        "LEAF": ["293a40", "384e46", "50664a", "777f4e", "b0995c"],
+        "BLOSSOM": ["4c2f5c", "6e4278", "965a8e", "c27c9c", "eaa8b0"],
+        "PINE": ["25303e", "304246", "44574a", "66704e", "968858"],
+        "STONE": ["4a3f58", "64546a", "826b78", "a28483", "c49f8e", "e8bf9f"],
+        "WATER": ["5a3f74", "80507f", "b06a80", "e08f7c", "fcc7a0"],
+        "BLUE": ["42386c", "584a84", "77619a", "a884a8"],
+        "RED": ["6b2c44", "96404a", "bf5a50", "e5805f"],
+        "WOOD": ["3f2638", "5c3640", "7f4a45", "a2634c", "c58056", "e6a36b"],
+        "PLASTER": ["80667a", "a58388", "cca394", "f0c6a8"],
+    },
+    "night": {
+        "OUTLINE": "1a2539", "GLASS": "aebbd3", "SHINE": "eef2fa",
+        "GRASS": ["1d3637", "234041", "2a4a47", "335850", "4a7763"],
+        "LEAF": ["16292f", "1c3a3c", "265049", "35665a", "4f8271"],
+        "BLOSSOM": ["2c2944", "43395f", "5d4d7c", "7d6a9c", "a592bf"],
+        "PINE": ["14262e", "19333a", "214443", "2e5951", "437464"],
+        "STONE": ["2a3545", "3b4756", "4c5a66", "5f6d7a", "7a8794", "9ba8b6"],
+        "WATER": ["223f5e", "2b4d70", "35608a", "5b82a8", "aebbd3"],
+        "BLUE": ["28324f", "34446b", "46618c", "6783ad"],
+        "RED": ["452d3d", "663a48", "8a4a55", "aa656d"],
+        "WOOD": ["33262f", "4a3440", "623f42", "7a5145", "98694f", "b57b5c"],
+        "PLASTER": ["565d72", "757c91", "959bae", "b4bac9"],
+    },
+}

@@ -1,4 +1,4 @@
-"""An orchestrator that hands work to two specialists and records every handoff."""
+"""An orchestrator that hands work to three specialists and records every handoff."""
 import argparse
 import asyncio
 import json
@@ -43,6 +43,7 @@ DATA, WORKSPACE = data_folders()
 DATABASE = DATA / "town.db"
 LOCK = DATA / "town.lock"
 ORCHESTRATOR = "orchestrator"
+DELEGATE = "mcp__town__delegate"
 ORCHESTRATOR_BUDGET_USD = 5.0  # its own turns only; each specialist run has its own cap
 SPECIALIST_BUDGET_USD = 1.0
 SPECIALIST_MAX_TURNS = 40
@@ -51,7 +52,7 @@ TALK_LINES = {
     "ask": "You, telling the specialist what is wanted, such as: Hey, any idea when the next total solar eclipse is?",
     "answer": "The specialist, taking it on with a thought about that very subject or how to go about it",
     "done": "The specialist, back when it went well, saying what is finished but no result, as you cannot know it yet",
-    "thanks": "You, to that, with a last word on the subject",
+    "thanks": "Whoever hears that, with a last word on the subject",
 }
 # Keeps Claude Code's own memory of past runs out of the prompts. approvals.keep_inside is what blocks writing it.
 NO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
@@ -74,10 +75,24 @@ class Specialist:
     prompt: str
     tools: list[str]
     auto_approved: list[str]
+    helpers: tuple[str, ...] = ()  # the specialists this one may pass its task on to
 
 
 # Anything not auto-approved goes to approvals.review, which queues file changes and commands and refuses the rest.
 SPECIALISTS = {
+    "librarian": Specialist(
+        description="Answers quick questions from what she already knows, in seconds. "
+        "Passes the question on to the researcher herself when she is not sure. No files.",
+        prompt="You are the Librarian. Answer the question from what you already know, in a few sentences at most. "
+        "If you are not sure, or the answer may have changed since you learned it, do not guess: pass it on to "
+        "the researcher with the delegate tool, once. That ends your work, and the researcher reports back for you. "
+        "The researcher sees only your brief, so put in the whole question, what you already know about it, and what "
+        "you are unsure of, each marked as such. Never put private details in it; those searches leave this computer. "
+        "Never make up a source. Your final message is your whole answer.",
+        tools=[],
+        auto_approved=[],
+        helpers=("researcher",),
+    ),
     "researcher": Specialist(
         description="Searches and reads the web. Cannot see or change files.",
         prompt="You are the Researcher. Answer the brief from sources you actually opened, and link them. "
@@ -104,9 +119,12 @@ SPECIALISTS = {
 }
 
 ORCHESTRATOR_PROMPT = """You are the orchestrator, the one agent the user talks to.
-Answer simple questions yourself, but when the user asks you to find out, look up or check something, have it looked up
-rather than answer from memory. Hand real work to a specialist with the delegate tool:
+Answer small talk and questions about this conversation yourself. Hand everything else to a specialist with the
+delegate tool:
 {roster}
+A quick question about settled facts goes to the librarian. If the user asks you to find out, look up or check something,
+or the answer may have changed lately, it goes to the researcher instead. When the librarian is not sure she passes it on, and you get the
+researcher's report instead of hers, so do not ask again.
 A specialist sees only your brief, so include everything it needs, including earlier findings.
 Ask for what the user asked, in as much detail as they did. Do not add questions, extras or cross-checks of your own.
 Never put private details in a researcher brief; its searches leave this computer.
@@ -165,11 +183,13 @@ async def run_agent(prompt: str, options: ClaudeAgentOptions, on_event=_ignore, 
     return final
 
 
-def specialist_options(specialist: Specialist, can_use_tool) -> ClaudeAgentOptions:
+def specialist_options(specialist: Specialist, can_use_tool, pass_on) -> ClaudeAgentOptions:
+    can_pass_on = bool(specialist.helpers)
     return ClaudeAgentOptions(
         system_prompt=specialist.prompt,
         tools=specialist.tools,
-        allowed_tools=specialist.auto_approved,
+        mcp_servers={"town": delegation(specialist.helpers, pass_on)} if can_pass_on else {},
+        allowed_tools=[*specialist.auto_approved, *([DELEGATE] if can_pass_on else [])],
         permission_mode="default",
         can_use_tool=can_use_tool,
         hooks=keep_inside(WORKSPACE),
@@ -182,13 +202,21 @@ def specialist_options(specialist: Specialist, can_use_tool) -> ClaudeAgentOptio
     )
 
 
-async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore) -> dict:
-    """Run one specialist on one task, recording it from start to finish."""
+async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore, asker: str = ORCHESTRATOR) -> dict:
+    """Run one specialist on one task, recording it from start to finish. The reply is from whoever finished the work."""
     name = args["specialist"]
     if name not in SPECIALISTS:
         return _reply(f"No specialist called {name!r}. Choose from: {', '.join(SPECIALISTS)}", is_error=True)
-    task_id = store.start_task(args["title"], name, args["brief"], json.dumps(args.get("talk")))
+    task_id = store.start_task(args["title"], name, args["brief"], json.dumps(args.get("talk")), asker)
     print(f"  [task {task_id}] {name}: {args['title']}", file=sys.stderr)
+
+    passed_on = []  # at most one task, run only once this specialist has finished
+
+    async def pass_on(next_args: dict) -> dict:
+        if passed_on or next_args["specialist"] not in SPECIALISTS[name].helpers:
+            return _reply("You cannot pass this on.", is_error=True)
+        passed_on.append(next_args)
+        return _reply("Passed on, and your work is done. Reply with only these words: Passed on.")
 
     async def can_use_tool(tool_name, tool_input, _context):
         return await review(store, task_id, WORKSPACE, tool_name, tool_input, on_waiting)
@@ -196,7 +224,7 @@ async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore) 
     try:
         final = await run(
             args["brief"],
-            specialist_options(SPECIALISTS[name], can_use_tool),
+            specialist_options(SPECIALISTS[name], can_use_tool, pass_on),
             lambda kind, body: store.log(name, kind, body, task_id),
         )
     except BaseException as error:  # includes Ctrl+C, so an interrupted task never stays "working"
@@ -207,22 +235,28 @@ async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore) 
         if not isinstance(error, Exception):
             raise
         return _reply(f"Task {task_id} failed: {reason}", is_error=True)
+    if passed_on:
+        note = f"Passed on to {passed_on[0]['specialist']}: {passed_on[0]['title']}"
+        store.finish_task(task_id, "done", note, final.total_cost_usd)
+        return await delegate(store, passed_on[0], run, on_waiting, asker=name)
     store.finish_task(task_id, "done", final.result or "", final.total_cost_usd)
-    return _reply(f"Task {task_id} done.\n<report>\n{final.result}\n</report>")
+    return _reply(f"Task {task_id} done by the {name}.\n<report>\n{final.result}\n</report>")
 
 
 def _reply(text: str, is_error: bool = False) -> dict:
     return {"content": [{"type": "text", "text": text}], "is_error": is_error}
 
 
-def orchestrator_options(store: Store, on_waiting) -> ClaudeAgentOptions:
+def delegation(helpers, handle):
+    """The delegate tool, for an agent that may hand work to these specialists. handle gets what it was called with."""
+
     @tool(
         "delegate",
-        "Hand one piece of work to a specialist and wait for its report.",
+        "Hand one piece of work to a specialist.",
         {
             "type": "object",
             "properties": {
-                "specialist": {"type": "string", "enum": list(SPECIALISTS)},
+                "specialist": {"type": "string", "enum": list(helpers)},
                 "title": {"type": "string", "description": "Under eight words"},
                 "brief": {"type": "string", "description": "Everything the specialist needs to know"},
                 "talk": {
@@ -239,15 +273,19 @@ def orchestrator_options(store: Store, on_waiting) -> ClaudeAgentOptions:
         },
     )
     async def delegate_tool(args):
-        return await delegate(store, args, on_waiting=on_waiting)
+        return await handle(args)
 
+    return create_sdk_mcp_server("town", tools=[delegate_tool])
+
+
+def orchestrator_options(store: Store, on_waiting) -> ClaudeAgentOptions:
     roster = "\n".join(f"- {name}: {s.description}" for name, s in SPECIALISTS.items())
     return ClaudeAgentOptions(
         # Without snapshot=False a continued chat keeps the rules it started with, however they change here.
         system_prompt={"type": "custom", "prompt": ORCHESTRATOR_PROMPT.format(roster=roster), "snapshot": False},
         tools=[],
-        mcp_servers={"town": create_sdk_mcp_server("town", tools=[delegate_tool])},
-        allowed_tools=["mcp__town__delegate"],
+        mcp_servers={"town": delegation(SPECIALISTS, partial(delegate, store, on_waiting=on_waiting))},
+        allowed_tools=[DELEGATE],
         setting_sources=[],
         strict_mcp_config=True,
         cwd=WORKSPACE,
