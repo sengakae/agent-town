@@ -1,4 +1,4 @@
-//! The desktop app for Agent town. It starts the packaged server, shows its page, says when something needs you,
+//! The desktop app for MomenTown. It starts the packaged server, shows its page, says when something needs you,
 //! and stops the server on exit.
 #![windows_subsystem = "windows"] // no console window behind the app
 
@@ -85,7 +85,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Agent town could not open its window")
+        .expect("MomenTown could not open its window")
         .run(|app, event| match event {
             RunEvent::Exit => stop_server(app),
             #[cfg(target_os = "macos")]
@@ -96,7 +96,7 @@ fn main() {
 
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Agent town")
+        .title("MomenTown")
         .inner_size(1440.0, 860.0)
         .min_inner_size(480.0, 480.0)
         .theme(Some(Theme::Dark))
@@ -107,12 +107,12 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn add_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, OPEN, "Open Agent town", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, OPEN, "Open MomenTown", true, None::<&str>)?;
     let update = MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?;
     TrayIconBuilder::with_id(TRAY)
         .icon(TRAY_ICON)
-        .tooltip("Agent town")
+        .tooltip("MomenTown")
         .menu(&Menu::with_items(app, &[&open, &update, &quit])?)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -133,11 +133,11 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(windows)]
 fn add_menu(app: &AppHandle) -> tauri::Result<()> {
     let version = AboutMetadata {
-        name: Some("Agent town".into()),
+        name: Some("MomenTown".into()),
         version: Some(app.package_info().version.to_string()),
         ..Default::default()
     };
-    let about = PredefinedMenuItem::about(app, Some("About Agent town"), Some(version))?;
+    let about = PredefinedMenuItem::about(app, Some("About MomenTown"), Some(version))?;
     let update = MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?;
     let help = Submenu::with_items(app, "Help", true, &[&about, &update])?;
     app.set_menu(Menu::with_items(app, &[&help])?)?;
@@ -151,7 +151,7 @@ fn add_menu(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
     if let Some(town) = menu.items()?.first().and_then(|item| item.as_submenu().cloned()) {
         town.remove_at(town.items()?.len() - 1)?; // Quit is the last one
-        town.append(&MenuItem::with_id(app, QUIT, "Quit Agent town", true, Some("Cmd+Q"))?)?;
+        town.append(&MenuItem::with_id(app, QUIT, "Quit MomenTown", true, Some("Cmd+Q"))?)?;
         town.insert(&MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?, 1)?; // below About
     }
     app.set_menu(menu)?;
@@ -177,7 +177,7 @@ fn quit_or_ask(app: &AppHandle) {
             "The agents are still working on your last message. Quitting stops them. \
              File changes and commands that have already finished will stay.",
         )
-        .title("Quit Agent town?")
+        .title("Quit MomenTown?")
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Quit".into(),
             "Keep working".into(),
@@ -197,7 +197,7 @@ fn quit_or_ask(app: &AppHandle) {
 /// Marks the tray icon while approvals wait, and says so if the user is not already looking.
 fn show_waiting(app: &AppHandle, waiting: u32, before: u32) {
     let (icon, text) = match waiting {
-        0 => (TRAY_ICON, "Agent town".to_string()),
+        0 => (TRAY_ICON, "MomenTown".to_string()),
         1 => (TRAY_ICON_WAITING, "1 thing needs you".to_string()),
         _ => (TRAY_ICON_WAITING, format!("{waiting} things need you")),
     };
@@ -254,7 +254,7 @@ fn run_server(app: &AppHandle) {
     };
     show(app, problem_page(&problem));
     show_waiting(app, 0, 0);
-    notify(app, "Agent town has stopped", "Open its window to see why.");
+    notify(app, "MomenTown has stopped", "Open its window to see why.");
 }
 
 /// Acts on what the server reports, until it ends. TownServer in server.py lists the lines.
@@ -279,7 +279,7 @@ fn follow(app: &AppHandle, output: ChildStdout) {
 }
 
 fn problem_page(problem: &str) -> Url {
-    let text = format!("Agent town is not running. Close this window and open it again.\n\n{problem}");
+    let text = format!("MomenTown is not running. Close this window and open it again.\n\n{problem}");
     let mut page = Url::parse(OWN_PAGE).expect("OWN_PAGE is a valid address");
     // Addresses drop line breaks and leave a % alone, so both are written as codes.
     page.set_fragment(Some(&text.replace('%', "%25").replace('\n', "%0A")));
@@ -292,7 +292,8 @@ fn start_server(app: &AppHandle) -> Result<(ChildStdout, PathBuf), Box<dyn Error
     let local = PathBuf::from(env::var("LOCALAPPDATA")?);
     #[cfg(target_os = "macos")]
     let local = app.path().local_data_dir()?;
-    let folder = local.join("Agent town data");
+    let old = local.join("Agent town data"); // its name until 0.5.0
+    let folder = if old.exists() { old } else { local.join("MomenTown data") };
     fs::create_dir_all(&folder)?;
     let log = folder.join("server.log");
     let folder = app.path().resource_dir()?.join("town-server");

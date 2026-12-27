@@ -133,6 +133,11 @@ def create_app(store: Store) -> Starlette:
             raise HTTPException(404, "There is no such task.")
         return JSONResponse({"task": dict(task), "events": [dict(row) for row in store.events(task["id"])]})
 
+    async def post_delete_task(request):
+        if not store.delete_task(request.path_params["task_id"]):
+            raise HTTPException(409, "That task is still being worked on, or is already gone.")
+        return JSONResponse({})
+
     async def post_message(request):
         nonlocal current
         text = (await read_json(request)).get("text")
@@ -170,6 +175,7 @@ def create_app(store: Store) -> Starlette:
         routes=[
             Route("/api/state", get_state),
             Route("/api/tasks/{task_id:int}", get_task),
+            Route("/api/tasks/{task_id:int}/delete", post_delete_task, methods=["POST"]),
             Route("/api/messages", post_message, methods=["POST"]),
             Route("/api/new-chat", post_new_chat, methods=["POST"]),
             Route("/api/stop", post_stop, methods=["POST"]),
@@ -205,7 +211,7 @@ class TownServer(uvicorn.Server):
         await super().startup(sockets)
         address = f"http://{HOST}:{sockets[0].getsockname()[1]}"
         if self.app_pipe is None:
-            print(f"Agent town is at {address} (Ctrl+C stops it)", flush=True)
+            print(f"MomenTown is at {address} (Ctrl+C stops it)", flush=True)
             return
         print(f"ready {address}", flush=True)
         threading.Thread(target=self._stop_with_app, daemon=True).start()
@@ -243,7 +249,7 @@ def main() -> None:
     try:
         door.bind((HOST, PORT))
     except OSError as error:
-        sys.exit(f"Port {PORT} is not available. Another copy of Agent town may be open. ({error.strerror})")
+        sys.exit(f"Port {PORT} is not available. Another copy of MomenTown may be open. ({error.strerror})")
     end_children_with_me()
     store = Store(DATABASE)
     try:

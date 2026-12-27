@@ -189,7 +189,7 @@ function drawApprovals(state) {
   const count = state.approvals.length;
   const title = count ? `${count} ${count === 1 ? "thing needs" : "things need"} you` : "Nothing needs you";
   if ($("needs-title").textContent !== title) $("needs-title").textContent = title;
-  document.title = count ? `(${count}) Agent town` : "Agent town";
+  document.title = count ? `(${count}) MomenTown` : "MomenTown";
   document.body.classList.toggle("needs-you", count > 0);
   const changed = draw("approvals", state.approvals, () => {
     return state.approvals.map((approval) => el("article", {},
@@ -284,6 +284,7 @@ async function refresh() {
   if (detail) drawTask(detail);
   else drawChat(state);
   $("composer").hidden = $("new-chat").hidden = Boolean(detail);
+  $("delete-task").hidden = !detail || detail.task.status === "working";
   $("send").disabled = $("new-chat").disabled = state.busy;
   $("stop").hidden = !state.busy;
 }
@@ -334,6 +335,15 @@ $("stop").addEventListener("click", async () => {
   $("stop").disabled = true;
   await act(() => call("/api/stop", {}));
   $("stop").disabled = false;
+});
+$("delete-task").addEventListener("click", () => {
+  const dialog = $("confirm-delete"), taskId = selectedTask();
+  dialog.returnValue = ""; // Escape keeps whatever the last answer was
+  dialog.onclose = () => dialog.returnValue === "delete" && act(async () => {
+    await call(`/api/tasks/${taskId}/delete`, {});
+    location.hash = "chat";
+  });
+  dialog.showModal();
 });
 window.addEventListener("hashchange", () => act(refresh));
 

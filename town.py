@@ -31,11 +31,22 @@ ROOT = Path(__file__).parent
 
 
 def data_folders() -> tuple[Path, Path]:
-    """Where chats are kept and where the Builder works. An update replaces the packaged program's own folder."""
+    """Where chats are kept and where the Builder works. An update replaces the packaged program's own folder.
+
+    Copies from before 0.5.1, when the app was called Agent town, keep their folders: Claude Code finds a chat by its
+    folder.
+    """
     if getattr(sys, "frozen", False):  # set by PyInstaller
         mac = sys.platform == "darwin"
         local = Path.home() / "Library/Application Support" if mac else Path(os.environ["LOCALAPPDATA"])
-        return local / "Agent town data", Path.home() / "Agent town"
+        data, workspace = (
+            old if old.exists() else new
+            for old, new in (
+                (local / "Agent town data", local / "MomenTown data"),
+                (Path.home() / "Agent town", Path.home() / "MomenTown"),
+            )
+        )
+        return data, workspace
     return ROOT, ROOT / "workspace"
 
 

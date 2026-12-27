@@ -1,4 +1,6 @@
 {
+  "productName": "Agent town",
+  "mainBinaryName": "agent-town",
   "version": "0.0.1",
   "plugins": {
     "updater": {
