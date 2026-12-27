@@ -168,10 +168,10 @@ def create_app(store: Store) -> Starlette:
         return JSONResponse({"deleted": store.delete_tasks(ids)})
 
     async def get_picture(request):
-        """A picture the carpenter made, for the chat. Nothing else in the workspace is served."""
+        """A picture the chat or a task's result shows, such as one the carpenter made."""
         target = workspace_file(WORKSPACE, request.path_params["path"])
-        if target is None or target.suffix.lower() not in PICTURES or not target.is_file():
-            raise HTTPException(404, "There is no such picture in the workspace.")
+        if target is None or target.suffix.lower() not in PICTURES or not target.is_file() or not linked(target):
+            raise HTTPException(404, "No message shows that picture.")
         return FileResponse(target, headers={"Content-Security-Policy": "sandbox"})
 
     def linked(target) -> bool:

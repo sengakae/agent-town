@@ -136,10 +136,13 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             (Path(folder) / "art").mkdir()
             (Path(folder) / "art" / "cat.png").write_bytes(b"png")
             (Path(folder) / "page.svg").write_text("<svg/>")
+            (Path(folder) / "art" / "dog.png").write_bytes(b"png")  # in the workspace, but no message shows it
+            self.store.log("orchestrator", "message", "![a cat](art/cat.png) ![page](page.svg) ![dog](art/../art/dog.png)")
             status, headers, body = await send(self.app, "GET", "/pictures/art/cat.png")
             self.assertEqual((status, body), (200, b"png"))
             self.assertEqual(headers[b"content-security-policy"], b"sandbox")
-            for path in ("/pictures/page.svg", "/pictures/missing.png", "/pictures/../town.db", "/pictures/art"):
+            for path in ("/pictures/page.svg", "/pictures/art/dog.png", "/pictures/missing.png", "/pictures/../town.db",
+                         "/pictures/art"):
                 self.assertEqual((await send(self.app, "GET", path))[0], 404, path)
 
     async def test_uploads_are_saved_in_the_workspace_under_a_safe_name(self):
@@ -149,6 +152,8 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 201)
             self.assertRegex(path, r"^uploads/[0-9a-f]{8}-my_cat_\.png$")
             self.assertEqual((Path(folder) / path).read_bytes(), b"png")
+            self.assertEqual((await send(self.app, "GET", f"/pictures/{path}"))[0], 404)  # until a message shows it
+            self.store.log("user", "message", f"![my cat?.png]({path})")
             self.assertEqual((await send(self.app, "GET", f"/pictures/{path}"))[2], b"png")
             again = json.loads((await send(self.app, "POST", "/api/uploads?name=my%20cat%3F.png", b"other"))[2])["path"]
             self.assertNotEqual(again, path)  # the first one is kept
