@@ -201,7 +201,7 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
 .bubble[data-tip~="right"]::after { right: .95rem; }
 #map .away a > :not(.sprite, .bubble) { opacity: 0; } /* a visitor's name would cover the other's */
 #map li:has(.bubble) { z-index: 1; } /* over the other villagers */
-.working .circle, .working:not(.walking) .sprite { animation: busy 1.6s ease-in-out infinite; }
+.working .circle { animation: busy 1.6s ease-in-out infinite; }
 .working .circle { border-color: var(--moon); background: var(--moon); color: var(--shade); }
 .waiting .circle { border-color: var(--lantern); background: var(--lantern); color: #1d1a10; font-weight: 700; }
 #map .waiting a > span:last-child { color: var(--lantern); }
@@ -260,5 +260,5 @@ aside pre {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .working .circle, .working:not(.walking) .sprite { animation: none; }
+  .working .circle { animation: none; }
 }

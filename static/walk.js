@@ -11,7 +11,7 @@ const SPACES = {
 const STROLL_SPEED = 5, HURRY_SPEED = 14; // percent of the map's width a second
 const MAP_HEIGHT = 1.2; // times its width
 const REST_MS = [1500, 6000];
-const STEP_MS = 170;
+const STEP_MS = 170, WORK_STEP_MS = 300; // on the way somewhere, and in place while working
 const POSES = [0, 1, 2, 1]; // columns of the sheet: one foot, standing, the other foot, standing
 const FRONT = 0, LEFT = 1, RIGHT = 2, BACK = 3; // its rows
 const LONGEST_FRAME_S = 0.1; // after a pause, such as a hidden window, go on from the same place
@@ -83,9 +83,10 @@ function walk(now) {
     }
     const walking = walkers[name].at !== before;
     const standing = errands[name]?.view ?? FRONT;
-    item.classList.toggle("walking", walking);
+    const working = item.classList.contains("working") && !errands[name] && !stillness.matches; // not while talking
+    const pose = walking || working ? POSES[Math.floor(now / (walking ? STEP_MS : WORK_STEP_MS)) % POSES.length] : 1;
     item.classList.toggle("away", away(name));
-    show(item, walkers[name], walking ? walkers[name].view : standing, walking ? POSES[Math.floor(now / STEP_MS) % POSES.length] : 1);
+    show(item, walkers[name], walking ? walkers[name].view : standing, pose);
     placeBubble(name);
   }
   requestAnimationFrame(walk);
