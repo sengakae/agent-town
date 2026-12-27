@@ -19,6 +19,8 @@ use std::{env, thread};
 
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
+#[cfg(windows)]
+use tauri::menu::{AboutMetadata, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::Color;
 use tauri::{
@@ -72,13 +74,11 @@ fn main() {
             }
         })
         .setup(|app| {
+            add_menu(app.handle())?;
             open_window(app.handle())?;
             add_tray(app.handle())?;
             #[cfg(target_os = "macos")]
-            {
-                ask_before_menu_bar_quit(app.handle())?;
-                notifications::prepare(app.handle());
-            }
+            notifications::prepare(app.handle());
             let handle = app.handle().clone();
             thread::spawn(move || run_server(&handle));
             updates::watch(app.handle());
@@ -129,13 +129,30 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The Quit that macOS puts in the menu bar, also behind Cmd+Q, ends the app at once. This one asks first.
+/// The menu at the top of the window: the version, and a check for a newer one.
+#[cfg(windows)]
+fn add_menu(app: &AppHandle) -> tauri::Result<()> {
+    let version = AboutMetadata {
+        name: Some("Agent town".into()),
+        version: Some(app.package_info().version.to_string()),
+        ..Default::default()
+    };
+    let about = PredefinedMenuItem::about(app, Some("About Agent town"), Some(version))?;
+    let update = MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?;
+    let help = Submenu::with_items(app, "Help", true, &[&about, &update])?;
+    app.set_menu(Menu::with_items(app, &[&help])?)?;
+    Ok(())
+}
+
+/// The Mac menu bar already has an About with the version. Its Quit, also behind Cmd+Q, ends the app at once; this
+/// one asks first.
 #[cfg(target_os = "macos")]
-fn ask_before_menu_bar_quit(app: &AppHandle) -> tauri::Result<()> {
+fn add_menu(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
     if let Some(town) = menu.items()?.first().and_then(|item| item.as_submenu().cloned()) {
         town.remove_at(town.items()?.len() - 1)?; // Quit is the last one
         town.append(&MenuItem::with_id(app, QUIT, "Quit Agent town", true, Some("Cmd+Q"))?)?;
+        town.insert(&MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?, 1)?; // below About
     }
     app.set_menu(menu)?;
     Ok(())
