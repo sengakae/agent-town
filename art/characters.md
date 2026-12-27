@@ -43,7 +43,7 @@ Rules for every character: a JRPG sprite with a big rounded head and a slim body
 
 ## Walking sheet
 
-All frames are drawn (`art/characters.py`), but the page only shows the standing, front-facing figure so far.
+All frames are drawn by `art/characters.py`. `static/walk.js` uses them when a villager walks.
 
 > Make a walking sprite sheet of the attached character. Keep the same design, colours, pixel size and proportions in every frame. Portrait image, 3:4, an even grid of 3 columns and 4 rows, one figure per cell, all the same size and in the same place in the cell, with wide empty space around each.
 >

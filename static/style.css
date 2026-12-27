@@ -138,13 +138,13 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
   background: var(--wall);
   font-size: 1.25rem;
 }
-/* The front-facing, standing figure (16 x 22 pixels) cut from a 3 x 4 sheet of 32 px frames, enlarged x3. */
+/* One figure (16 x 22 pixels) cut from a 3 x 4 sheet of 32 px frames, enlarged x3. walk.js picks the pose and view. */
 .sprite {
   position: relative;
   width: 3rem;
   height: 4.125rem;
   margin: -1.125rem 0 .25rem; /* feet where the circle's foot was */
-  background: -7.5rem -.5625rem / 18rem 24rem no-repeat;
+  background: calc(-1.5rem - 6rem * var(--pose, 1)) calc(-.5625rem - 6rem * var(--view, 0)) / 18rem 24rem no-repeat;
   image-rendering: pixelated;
 }
 .waiting .sprite::before {
@@ -160,7 +160,7 @@ aside { position: relative; min-height: 0; overflow: hidden; container-type: siz
   text-align: center;
   transform: translateX(-50%);
 }
-.working .circle, .working .sprite { animation: busy 1.6s ease-in-out infinite; }
+.working .circle, .working:not(.walking) .sprite { animation: busy 1.6s ease-in-out infinite; }
 .working .circle { border-color: var(--moon); background: var(--moon); color: var(--shade); }
 .waiting .circle { border-color: var(--lantern); background: var(--lantern); color: #1d1a10; font-weight: 700; }
 #map .waiting a > span:last-child { color: var(--lantern); }
@@ -219,5 +219,5 @@ aside pre {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .working .circle, .working .sprite { animation: none; }
+  .working .circle, .working:not(.walking) .sprite { animation: none; }
 }
