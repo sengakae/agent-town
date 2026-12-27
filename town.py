@@ -46,6 +46,13 @@ ORCHESTRATOR = "orchestrator"
 ORCHESTRATOR_BUDGET_USD = 5.0  # its own turns only; each specialist run has its own cap
 SPECIALIST_BUDGET_USD = 1.0
 SPECIALIST_MAX_TURNS = 40
+# What the villagers say on the map when work changes hands. Only for show: the specialist never sees it.
+TALK_LINES = {
+    "ask": "You, walking up to the specialist with the work",
+    "answer": "The specialist, taking it on",
+    "done": "The specialist, coming back to you when it went well, without naming a result you cannot know yet",
+    "thanks": "You, to that",
+}
 # Keeps Claude Code's own memory of past runs out of the prompts. approvals.keep_inside is what blocks writing it.
 NO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 COMMAND_ENV = {
@@ -176,7 +183,7 @@ async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore) 
     name = args["specialist"]
     if name not in SPECIALISTS:
         return _reply(f"No specialist called {name!r}. Choose from: {', '.join(SPECIALISTS)}", is_error=True)
-    task_id = store.start_task(args["title"], name, args["brief"])
+    task_id = store.start_task(args["title"], name, args["brief"], json.dumps(args.get("talk")))
     print(f"  [task {task_id}] {name}: {args['title']}", file=sys.stderr)
 
     async def can_use_tool(tool_name, tool_input, _context):
@@ -214,8 +221,16 @@ def orchestrator_options(store: Store, on_waiting) -> ClaudeAgentOptions:
                 "specialist": {"type": "string", "enum": list(SPECIALISTS)},
                 "title": {"type": "string", "description": "Under eight words"},
                 "brief": {"type": "string", "description": "Everything the specialist needs to know"},
+                "talk": {
+                    "type": "object",
+                    "description": "The same handover as small talk between two friends in a village. Paraphrase loosely, "
+                    "in everyday words, never as an instruction or a status report. Vary it from task to task. "
+                    "Each line is under 80 characters, in the user's language.",
+                    "properties": {key: {"type": "string", "description": about} for key, about in TALK_LINES.items()},
+                    "required": list(TALK_LINES),
+                },
             },
-            "required": ["specialist", "title", "brief"],
+            "required": ["specialist", "title", "brief", "talk"],
         },
     )
     async def delegate_tool(args):
