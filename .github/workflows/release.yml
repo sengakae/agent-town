@@ -2,7 +2,13 @@
 # app/Cargo.toml. Nobody is offered the update until the draft is published.
 # Run it from the Actions page, or with: gh workflow run release.yml
 name: Release
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: Which of GitHub's Apple silicon Macs to use. Try another when none is free.
+        type: choice
+        options: [macos-latest, macos-15, macos-26]
 permissions:
   contents: read
 
@@ -11,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest] # the Mac is Apple silicon
+        os: [windows-latest, "${{ inputs.mac }}"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
