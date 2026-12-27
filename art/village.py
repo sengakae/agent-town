@@ -16,6 +16,7 @@ COLOURS = LIGHTS[LIGHT]
 OUTLINE, GLASS, SHINE = (COLOURS[name] for name in ("OUTLINE", "GLASS", "SHINE"))
 GRASS, LEAF, BLOSSOM, PINE, STONE = (COLOURS[name] for name in ("GRASS", "LEAF", "BLOSSOM", "PINE", "STONE"))
 WATER, BLUE, RED, WOOD, PLASTER = (COLOURS[name] for name in ("WATER", "BLUE", "RED", "WOOD", "PLASTER"))
+LAMP = COLOURS.get("LAMP")  # only the night has lit lamps
 NEON = {"blue": ["2b6f86", "5fd0e0", "c9f6fa"], "pink": ["7d3a6e", "e070b8", "fbd0ea"]}  # only on the net cafe
 
 # Where agents stand. The page places them by the same spots: see PLACES in static/app.js.
@@ -26,6 +27,7 @@ rng = random.Random(7)
 canvas = [[GRASS[2]] * WIDTH for _ in range(HEIGHT)]
 paving: dict[tuple[int, int], str] = {}  # every paved pixel, and which kind of paving
 water: set[tuple[int, int]] = set()
+lit: list[tuple[int, int]] = []  # lit lamps, by their foot
 things: list[tuple[int, dict]] = []  # (foot line, pixels), drawn from the back to the front
 
 
@@ -557,15 +559,31 @@ def net_cafe(mid, foot):
 
 
 def lamp_post(x, foot):
-    """Unlit, like every lantern until somebody needs the user."""
+    """Lit at night, in pale cream. By day, sunrise and sunset it is unlit."""
     pixels = {}
     box(pixels, x, foot - 16, x + 2, foot, STONE[1])
     box(pixels, x - 1, foot - 2, x + 3, foot, STONE[2])
     box(pixels, x - 2, foot - 22, x + 4, foot - 16, STONE[2])
-    box(pixels, x - 1, foot - 21, x + 3, foot - 17, WATER[0])
-    pixels[x - 1, foot - 21] = GLASS
+    if LAMP:
+        box(pixels, x - 1, foot - 21, x + 3, foot - 17, LAMP[1])
+        box(pixels, x, foot - 20, x + 2, foot - 18, LAMP[2])
+        pixels[x - 1, foot - 17] = pixels[x + 2, foot - 17] = LAMP[0]
+        lit.append((x + 1, foot))  # its glow goes on once the ground is finished
+    else:
+        box(pixels, x - 1, foot - 21, x + 3, foot - 17, WATER[0])
+        pixels[x - 1, foot - 21] = GLASS
     box(pixels, x - 1, foot - 24, x + 3, foot - 22, STONE[3])
-    stand(foot, pixels, shadow=2)
+    stand(foot, pixels, shadow=0 if LAMP else 2)
+
+
+def lamp_glow(mid, foot, reach=18, strength=0.42):
+    """The pool of lamplight on the ground around a lit post, and the haze around its head."""
+    for (cx, cy), rx, ry, most in (((mid, foot), reach, reach / 2, strength), ((mid, foot - 19), 8, 8, 0.28)):
+        for y in range(int(cy - ry), int(cy + ry) + 1):
+            for x in range(cx - rx, cx + rx + 1):
+                fade = most * (1 - math.hypot((x - cx) / rx, (y - cy) / ry))
+                if fade > 0 and inside(x, y):
+                    canvas[y][x] = blend(canvas[y][x], LAMP[0], fade)
 
 
 def stall(mid, foot):
@@ -791,6 +809,8 @@ if __name__ == "__main__":
     plant()
     scatter()
     pave_west_road()
+    for mid, foot in lit:
+        lamp_glow(mid, foot)
     paint_things()
     target = Path(__file__).parent.parent / "static" / f"map-{LIGHT}.png"
     target.write_bytes(png([[colour + "ff" for colour in row] for row in canvas], SCALE))

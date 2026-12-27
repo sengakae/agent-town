@@ -5,7 +5,7 @@ It runs on Windows and macOS. You talk to one orchestrator, which hands work to 
 - **Orchestrator:** chats with you and passes the work on.
 - **Librarian:** answers quick questions from what Claude already knows. When it isn't sure, it passes the question on to the Researcher. It cannot see your files.
 - **Researcher:** searches and reads the web. It cannot see your files.
-- **Builder:** writes files and runs commands in its own folder. Each change and command waits for your approval.
+- **Carpenter:** writes files and runs commands in its own folder. Each change and command waits for your approval.
 
 An approved command can reach anything your account on the computer can, so read it before you approve it.
 
@@ -21,7 +21,7 @@ You need:
 |---|---|
 | Windows 10 or 11, 64-bit | |
 | [Claude Code](https://code.claude.com/docs/en/setup), from its native installer | Runs the agents. The npm version does not work here. |
-| [Git for Windows](https://git-scm.com/download/win) | Gives the Builder a shell for its commands |
+| [Git for Windows](https://git-scm.com/download/win) | Gives the Carpenter a shell for its commands |
 | WebView2 | Draws the window. Windows 11 has it; the installer adds it if it is missing. |
 
 1. Install Claude Code, then run `claude` once and sign in:
@@ -54,7 +54,7 @@ Closing the window hides it, and agents keep working. The icon in the Windows tr
 | What | Windows | macOS |
 |---|---|---|
 | Chats, tasks, approvals, `server.log` | `%LOCALAPPDATA%\MomenTown data` | `~/Library/Application Support/MomenTown data` |
-| The Builder's files | `%USERPROFILE%\MomenTown` | `~/MomenTown` |
+| The Carpenter's files | `%USERPROFILE%\momentown`, or the folder chosen in Options > Settings | `~/momentown`, or the folder chosen in Settings |
 
 Updating and uninstalling leave both alone.
 
@@ -62,7 +62,7 @@ Up to version 0.5.0 the app was called Agent town. If you had it before, your fo
 
 ## Updates
 
-From version 0.3.0 the app looks for a new version when it starts and once a day, and asks before installing it. You can also choose "Check for updates" in the Help menu (on a Mac, the MomenTown menu) or in the tray or menu bar icon's menu. "About MomenTown" next to it shows your version. It never updates during a request, and it refuses an update that was not signed with this project's key.
+From version 0.3.0 the app looks for a new version when it starts and once a day, and asks before installing it. You can also choose "Check for updates" in the Options menu (on a Mac, the MomenTown menu) or in the tray or menu bar icon's menu. "About MomenTown" below it shows your version. It never updates during a request, and it refuses an update that was not signed with this project's key.
 
 To get to 0.3.0 from an older version, run the new installer over it. If Windows asks, choose "Do not uninstall".
 
@@ -80,7 +80,7 @@ python -m venv .venv
 .venv\Scripts\python server.py
 ```
 
-Then open http://localhost:8765. Chats are kept in `town.db` and the Builder works in `workspace/`; git ignores both.
+Then open http://localhost:8765. Chats are kept in `town.db` and the Carpenter works in `workspace/`; git ignores both.
 
 It also works from the terminal while the page is stopped:
 

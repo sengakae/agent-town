@@ -94,7 +94,7 @@ time { color: var(--mist); font-size: .875rem; }
 #view ol li > :nth-child(3) { grid-column: 2; }
 summary { cursor: pointer; }
 
-#composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; max-width: 44rem; }
+#composer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem; max-width: 44rem; }
 #composer label { grid-column: 1 / -1; color: var(--mist); font-size: .9375rem; }
 textarea {
   padding: .6rem .75rem;
@@ -284,3 +284,26 @@ dialog p { margin: .5rem 0 1.25rem; }
 @media (prefers-reduced-motion: reduce) {
   .working .circle { animation: none; }
 }
+
+/* Tasks, grouped by project */
+nav li.project { display: block; padding: .5rem 0 0; }
+nav li.project h3 { color: var(--mist); font-size: .875rem; font-weight: 400; }
+nav li input[type="checkbox"] { flex: none; align-self: center; accent-color: var(--moon); }
+nav li.project li a { flex: 1; }
+#delete-chosen { margin: .25rem 0; padding: .25rem .75rem; font-size: .875rem; }
+
+/* What the orchestrator writes */
+.markdown > * + * { margin-top: .6rem; }
+.markdown ul, .markdown ol { padding-left: 1.4rem; }
+.markdown h3, .markdown h4, .markdown h5, .markdown h6 { font-size: 1rem; }
+.markdown code { padding: 0 .25rem; border-radius: 3px; background: var(--shade); font-family: Consolas, Menlo, monospace; font-size: .9em; }
+.markdown pre { overflow-x: auto; padding: .6rem .8rem; border-radius: 4px; background: var(--shade); }
+.markdown pre code { padding: 0; background: none; }
+.markdown blockquote { padding-left: .8rem; border-left: 3px solid var(--wall); color: var(--mist); }
+.markdown img { display: block; max-width: 100%; max-height: 24rem; border-radius: 4px; background: var(--shade); }
+.answers { flex-wrap: wrap; }
+
+#attachments { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .375rem; margin: 0; padding: 0; list-style: none; }
+#attachments:empty { display: none; }
+#attachments li { display: flex; align-items: center; gap: .25rem; padding: .125rem .25rem .125rem .5rem; border-radius: 4px; background: var(--shade); font-size: .875rem; }
+#attachments button { padding: 0 .375rem; line-height: 1.25; }

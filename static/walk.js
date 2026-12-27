@@ -6,7 +6,7 @@
 const SPACES = {
   orchestrator: { middle: [50, 36.8], reach: [5.1, 2.8] },
   researcher: { middle: [28.1, 19.8], reach: [5.7, 3.1] },
-  builder: { middle: [72.2, 48.7], reach: [5.4, 3.1] },
+  carpenter: { middle: [72.2, 48.7], reach: [5.4, 3.1] },
   librarian: { middle: [26.2, 49.4], reach: [4.6, 2.6] },
 };
 // The paved road from each clearing to the square: see lay_out in art/village.py. A little higher than there, as a
@@ -14,7 +14,7 @@ const SPACES = {
 const ROADS = {
   orchestrator: [], // already there
   researcher: [[34.4, 23.8], [39.2, 27], [42.9, 30.3]],
-  builder: [[65, 47.3], [60.4, 45.7], [56.3, 42.2]],
+  carpenter: [[65, 47.3], [60.4, 45.7], [56.3, 42.2]],
   librarian: [[32, 46.8], [38, 43], [44, 39.7]],
 };
 const WEST_ROAD = [[16, 48.2], [13.5, 42], [12.7, 36.6], [12.9, 30.5], [14.6, 24.2], [18, 21.6]]; // library to observatory

@@ -2,7 +2,7 @@
 town.db*
 town.lock*
 
-# What the Builder makes
+# What the Carpenter makes
 workspace/
 
 .venv/

@@ -5,7 +5,9 @@ import io
 import json
 import os
 import socket
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from server import TownServer, create_app
@@ -17,7 +19,9 @@ OWN_ORIGIN = "http://127.0.0.1:8765"
 
 async def send(app, method, path, body=None, host="127.0.0.1:8765", origin=OWN_ORIGIN):
     headers = {"host": host, "content-type": "application/json", **({"origin": origin} if origin else {})}
-    incoming = [{"type": "http.request", "body": b"" if body is None else json.dumps(body).encode()}]
+    raw = body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
+    incoming = [{"type": "http.request", "body": raw}]
+    path, _, query = path.partition("?")
     outgoing = []
 
     async def receive():
@@ -28,7 +32,7 @@ async def send(app, method, path, body=None, host="127.0.0.1:8765", origin=OWN_O
 
     scope = {
         "type": "http", "http_version": "1.1", "method": method, "path": path, "raw_path": path.encode(),
-        "root_path": "", "scheme": "http", "query_string": b"", "client": None, "server": None,
+        "root_path": "", "scheme": "http", "query_string": query.encode(), "client": None, "server": None,
         "headers": [(k.encode(), v.encode()) for k, v in headers.items()],
     }
     await app(scope, receive, collect)
@@ -45,7 +49,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.app = create_app(self.store)
-        task_id = self.store.start_task("Write a note", "builder", "Write note.txt")
+        task_id = self.store.start_task("Write a note", "carpenter", "Write note.txt")
         self.approval_id = self.store.request_approval(task_id, "Create note.txt", "+hi")
         self.approve = ("POST", f"/api/approvals/{self.approval_id}", {"decision": "approved"})
 
@@ -88,21 +92,72 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             limits_in({"rate_limits_available": True, "rate_limits": None})
 
-    async def test_one_message_at_a_time(self):
-        release = asyncio.Event()
+    async def test_a_few_messages_at_once_and_side_ones_reach_the_kept_chat(self):
+        release, calls = asyncio.Event(), []
 
-        async def slow_ask(store, text):
+        async def slow_ask(store, text, side, missed):
+            calls.append((text, side, list(missed)))
             await release.wait()
+            return f"re {text}"
 
-        with mock.patch("server.ask", slow_ask):
-            message = ("POST", "/api/messages", {"text": "hello"})
-            self.assertEqual((await send(self.app, *message))[0], 202)
-            self.assertEqual((await send(self.app, *message))[0], 409)
+        with mock.patch("server.ask", slow_ask), mock.patch("server.MAX_REQUESTS", 2):
+            message = lambda text: ("POST", "/api/messages", {"text": text})
+            self.assertEqual((await send(self.app, *message("one")))[0], 202)
+            self.assertEqual((await send(self.app, *message("two")))[0], 202)
+            self.assertEqual((await send(self.app, *message("three")))[0], 409)  # full
+            self.assertTrue(json.loads((await send(self.app, "GET", "/api/state"))[2])["full"])
             self.assertEqual((await send(self.app, "POST", "/api/new-chat", {}))[0], 409)
             release.set()
             await asyncio.sleep(0.01)
-            self.assertEqual((await send(self.app, *message))[0], 202)
+            release.clear()
+            self.assertEqual((await send(self.app, *message("four")))[0], 202)
             await asyncio.sleep(0.01)
+            release.set()
+            await asyncio.sleep(0.01)
+        self.assertEqual(calls, [("one", False, []), ("two", True, []), ("four", False, [("two", "re two")])])
+
+    async def test_approve_all_and_deleting_many(self):
+        self.assertEqual((await send(self.app, "POST", self.approve[1], {"decision": "approved_all"}))[0], 200)
+        self.assertEqual(self.store.approval(self.approval_id)["status"], "approved")
+        self.assertTrue(self.store.trusted(1))
+        self.assertEqual((await send(self.app, *self.approve))[0], 409)
+        done = [self.store.start_task(f"T{i}", "researcher", "x") for i in range(3)]
+        for task_id in done:
+            self.store.finish_task(task_id, "done", "ok")
+        delete = lambda ids: send(self.app, "POST", "/api/tasks/delete", {"ids": ids})
+        for bad in ([], ["2"], [True], "2", None):
+            self.assertEqual((await delete(bad))[0], 400, bad)
+        status, _, body = await delete([1, *done[:2], 99])  # a working one and a missing one are left out
+        self.assertEqual((status, json.loads(body)), (200, {"deleted": 2}))
+        self.assertEqual([task["id"] for task in self.store.tasks()], [1, done[2]])
+
+    async def test_only_workspace_pictures_are_served(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("server.WORKSPACE", Path(folder)):
+            (Path(folder) / "art").mkdir()
+            (Path(folder) / "art" / "cat.png").write_bytes(b"png")
+            (Path(folder) / "page.svg").write_text("<svg/>")
+            status, headers, body = await send(self.app, "GET", "/pictures/art/cat.png")
+            self.assertEqual((status, body), (200, b"png"))
+            self.assertEqual(headers[b"content-security-policy"], b"sandbox")
+            for path in ("/pictures/page.svg", "/pictures/missing.png", "/pictures/../town.db", "/pictures/art"):
+                self.assertEqual((await send(self.app, "GET", path))[0], 404, path)
+
+    async def test_uploads_are_saved_in_the_workspace_under_a_safe_name(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("server.WORKSPACE", Path(folder)):
+            status, _, body = await send(self.app, "POST", "/api/uploads?name=..%2F..%2Fmy%20cat%3F.png", b"png")
+            path = json.loads(body)["path"]
+            self.assertEqual(status, 201)
+            self.assertRegex(path, r"^uploads/[0-9a-f]{8}-my_cat_\.png$")
+            self.assertEqual((Path(folder) / path).read_bytes(), b"png")
+            self.assertEqual((await send(self.app, "GET", f"/pictures/{path}"))[2], b"png")
+            again = json.loads((await send(self.app, "POST", "/api/uploads?name=my%20cat%3F.png", b"other"))[2])["path"]
+            self.assertNotEqual(again, path)  # the first one is kept
+            with mock.patch("server.MAX_UPLOAD_BYTES", 2):
+                self.assertEqual((await send(self.app, "POST", "/api/uploads?name=big.txt", b"abc"))[0], 413)
+            for query, data in (("name=..", b"x"), ("", b"x"), ("name=empty.txt", b"")):
+                self.assertEqual((await send(self.app, "POST", f"/api/uploads?{query}", data))[0], 400, query)
+            self.assertEqual((await send(self.app, "POST", "/api/uploads?name=a.txt", b"x", origin=None))[0], 403)
+            self.assertEqual(len(list((Path(folder) / "uploads").iterdir())), 2)
 
     async def test_stop_cancels_the_running_request(self):
         async def endless(prompt, options, **_callbacks):
@@ -152,7 +207,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await send(self.app, "GET", "/api/tasks/99"))[0], 404)
 
     async def test_only_a_finished_task_can_be_deleted(self):
-        other = self.store.start_task("Another", "builder", "Other work")
+        other = self.store.start_task("Another", "carpenter", "Other work")
         self.store.finish_task(other, "done", "ok")
         delete = ("POST", "/api/tasks/1/delete", {})
         self.assertEqual((await send(self.app, *delete))[0], 409)  # still being worked on
