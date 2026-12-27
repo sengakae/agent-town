@@ -252,6 +252,21 @@ aside pre {
 .answers .approved { background: #1d1a10; color: var(--lantern); }
 .answers .approved:hover { background: #3a3420; }
 
+dialog {
+  max-width: min(24rem, 100vw - 2rem);
+  margin: auto;
+  padding: 1.25rem;
+  border: 1px solid var(--mist);
+  border-radius: 4px;
+  background: var(--dusk);
+  color: var(--moon);
+}
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+dialog p { margin: .5rem 0 1.25rem; }
+.choices { display: flex; gap: .5rem; }
+.choices button { flex: 1; }
+.choices [value="delete"] { border-color: var(--ember); color: var(--ember); }
+
 @media (max-width: 1000px) {
   body { display: flex; flex-direction: column; height: auto; min-height: 100vh; }
   aside { display: flex; flex-direction: column-reverse; order: -1; container-type: normal; } /* approvals above the map */

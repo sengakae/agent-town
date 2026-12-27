@@ -88,4 +88,4 @@ jobs:
           tag=v$(python3 app/release.py version)
           python3 app/release.py latest "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
           gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-            --title "Agent town ${tag#v}" --notes "Write what changed before publishing."
+            --title "MomenTown ${tag#v}" --notes "Write what changed before publishing."

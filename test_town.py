@@ -50,7 +50,10 @@ class FoldersTest(unittest.TestCase):
                 mock.patch("sys.platform", platform),
                 mock.patch.dict(os.environ, LOCALAPPDATA="local"),
             ):
-                self.assertEqual(data_folders(), (local / "Agent town data", Path.home() / "Agent town"))
+                with mock.patch.object(Path, "exists", return_value=False):
+                    self.assertEqual(data_folders(), (local / "MomenTown data", Path.home() / "MomenTown"))
+                with mock.patch.object(Path, "exists", return_value=True):  # from before the app was renamed
+                    self.assertEqual(data_folders(), (local / "Agent town data", Path.home() / "Agent town"))
 
     def test_problems_the_user_can_fix_are_explained(self):
         store = Store(":memory:")

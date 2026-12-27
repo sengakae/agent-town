@@ -48,7 +48,7 @@ def claim_town(path: str | Path) -> sqlite3.Connection:
         lock.execute("BEGIN EXCLUSIVE")
     except sqlite3.OperationalError as error:
         lock.close()
-        raise RuntimeError("Agent town is already running. Use its page, or stop it first.") from error
+        raise RuntimeError("MomenTown is already running. Use its page, or stop it first.") from error
     return lock
 
 
@@ -93,6 +93,14 @@ class Store:
             if row is None:
                 raise ValueError(f"task {task_id} is not in progress")
             self._insert_event(row["specialist"], status, result, task_id)
+
+    def delete_task(self, task_id: int) -> bool:
+        """Remove a finished task and its history for good. Returns False if there is no such finished task."""
+        with self.db:
+            finished = "SELECT id FROM tasks WHERE id = ? AND status != 'working'"
+            for table in ("events", "approvals"):
+                self.db.execute(f"DELETE FROM {table} WHERE task_id IN ({finished})", (task_id,))
+            return self.db.execute(f"DELETE FROM tasks WHERE id IN ({finished})", (task_id,)).rowcount == 1
 
     def tasks(self) -> list[sqlite3.Row]:
         return self.db.execute("SELECT * FROM tasks ORDER BY id").fetchall()

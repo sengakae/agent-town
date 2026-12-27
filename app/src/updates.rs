@@ -49,7 +49,7 @@ fn look(app: &AppHandle, asked: bool) {
     if let Err(error) = offer(app, asked) {
         eprintln!("update check failed: {error}");
         if asked {
-            say(app, &format!("Agent town could not check for updates.\n\n{error}"));
+            say(app, &format!("MomenTown could not check for updates.\n\n{error}"));
         }
     }
     LOOKING.store(false, Ordering::Relaxed);
@@ -76,22 +76,22 @@ fn offer(app: &AppHandle, asked: bool) -> Result<()> {
         "The app closes for a moment and opens again. Your chats and files stay. \
          If a request is running, the update waits until it is done.",
     )
-    .title(format!("Agent town {} is ready", update.version))
+    .title(format!("MomenTown {} is ready", update.version))
     .buttons(MessageDialogButtons::OkCancelCustom("Update".into(), "Later".into()))
     .blocking_show();
     if !agreed {
         return Ok(());
     }
 
-    set_title(app, "Agent town (downloading the update)");
+    set_title(app, "MomenTown (downloading the update)");
     let installed = block_on(update.download(|_, _| {}, || {})).and_then(|file| {
-        set_title(app, "Agent town (updating when the request is done)");
+        set_title(app, "MomenTown (updating when the request is done)");
         while working(app) {
             thread::sleep(Duration::from_secs(1));
         }
         update.install(file) // on Windows this ends the app, and the installer opens it again
     });
-    set_title(app, "Agent town");
+    set_title(app, "MomenTown");
     match installed {
         Ok(()) => app.restart(),
         Err(error) => say(app, &format!("The update was not installed.\n\n{error}")),
@@ -110,7 +110,7 @@ fn set_title(app: &AppHandle, title: &str) {
 }
 
 fn say(app: &AppHandle, text: &str) {
-    question(app, text).title("Agent town").blocking_show();
+    question(app, text).title("MomenTown").blocking_show();
 }
 
 fn question(app: &AppHandle, text: &str) -> tauri_plugin_dialog::MessageDialogBuilder<tauri::Wry> {

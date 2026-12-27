@@ -151,10 +151,25 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await send(self.app, "POST", "/api/messages", body))[0], 400)
         self.assertEqual((await send(self.app, "GET", "/api/tasks/99"))[0], 404)
 
+    async def test_only_a_finished_task_can_be_deleted(self):
+        other = self.store.start_task("Another", "builder", "Other work")
+        self.store.finish_task(other, "done", "ok")
+        delete = ("POST", "/api/tasks/1/delete", {})
+        self.assertEqual((await send(self.app, *delete))[0], 409)  # still being worked on
+        self.assertEqual(len(self.store.events(1)), 2)
+        self.store.settle_approval(self.approval_id, "approved")
+        self.store.finish_task(1, "done", "ok")
+        self.assertEqual((await send(self.app, *delete, origin="https://evil.example"))[0], 403)
+        self.assertEqual((await send(self.app, *delete))[0], 200)
+        self.assertEqual((await send(self.app, *delete))[0], 409)  # already gone
+        self.assertEqual([task["id"] for task in self.store.tasks()], [other])
+        self.assertEqual((self.store.events(1), self.store.approval(self.approval_id)), ([], None))
+        self.assertEqual(len(self.store.events(other)), 2)
+
     async def test_page_cannot_be_framed(self):
         status, headers, body = await send(self.app, "GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"Agent town", body)
+        self.assertIn(b"MomenTown", body)
         self.assertIn(b"frame-ancestors 'none'", headers[b"content-security-policy"])
 
 

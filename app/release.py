@@ -30,13 +30,13 @@ def collect() -> None:
         kinds = {"dmg/*.dmg": f"{MAC}.dmg", "macos/*.tar.gz": f"{MAC}.app.tar.gz", "macos/*.sig": f"{MAC}.app.tar.gz.sig"}
     for pattern, name in kinds.items():
         (built,) = BUNDLE.glob(pattern)
-        shutil.copy(built, OUT / f"Agent.town_{version()}_{name}")
+        shutil.copy(built, OUT / f"MomenTown_{version()}_{name}")
 
 
 def latest(url: str, folder: Path = OUT) -> None:
     platforms = {}
     for platform, name in UPDATES.items():
-        file = folder / f"Agent.town_{version()}_{name}"
+        file = folder / f"MomenTown_{version()}_{name}"
         if file.exists():
             signature = file.with_name(f"{file.name}.sig").read_text()
             platforms[platform] = {"url": f"{url}/{file.name}", "signature": signature}

@@ -1,6 +1,6 @@
-# Agent town
+# MomenTown — Local pixel-art multi-agent harness for Claude Code
 
-A personal agent harness for Windows and macOS. You talk to one orchestrator, which hands work to three specialists and shows it all as a small pixel-art village.
+It runs on Windows and macOS. You talk to one orchestrator, which hands work to three specialists and shows it all as a small pixel-art village.
 
 - **Orchestrator:** chats with you and passes the work on.
 - **Librarian:** answers quick questions from what Claude already knows. When it isn't sure, it passes the question on to the Researcher. It cannot see your files.
@@ -44,7 +44,7 @@ You need macOS 13 or newer on Apple silicon (M1 or later), and [Claude Code](htt
    curl -fsSL https://claude.ai/install.sh | bash
    ```
 
-2. Open the `.dmg` and drag Agent town to Applications.
+2. Open the `.dmg` and drag MomenTown to Applications.
 3. Open it. macOS stops it the first time, because it is not signed by a registered developer. Go to System Settings, Privacy & Security, and choose "Open Anyway". Only do this for a copy you built yourself.
 
 ## Using the app
@@ -53,16 +53,20 @@ Closing the window hides it, and agents keep working. The icon in the Windows tr
 
 | What | Windows | macOS |
 |---|---|---|
-| Chats, tasks, approvals, `server.log` | `%LOCALAPPDATA%\Agent town data` | `~/Library/Application Support/Agent town data` |
-| The Builder's files | `%USERPROFILE%\Agent town` | `~/Agent town` |
+| Chats, tasks, approvals, `server.log` | `%LOCALAPPDATA%\MomenTown data` | `~/Library/Application Support/MomenTown data` |
+| The Builder's files | `%USERPROFILE%\MomenTown` | `~/MomenTown` |
 
 Updating and uninstalling leave both alone.
 
+Up to version 0.5.0 the app was called Agent town. If you had it before, your folders keep their old names, "Agent town data" and "Agent town".
+
 ## Updates
 
-From version 0.3.0 the app looks for a new version when it starts and once a day, and asks before installing it. You can also choose "Check for updates" in the Help menu (on a Mac, the Agent town menu) or in the tray or menu bar icon's menu. "About Agent town" next to it shows your version. It never updates during a request, and it refuses an update that was not signed with this project's key.
+From version 0.3.0 the app looks for a new version when it starts and once a day, and asks before installing it. You can also choose "Check for updates" in the Help menu (on a Mac, the MomenTown menu) or in the tray or menu bar icon's menu. "About MomenTown" next to it shows your version. It never updates during a request, and it refuses an update that was not signed with this project's key.
 
 To get to 0.3.0 from an older version, run the new installer over it. If Windows asks, choose "Do not uninstall".
+
+Updating from Agent town on Windows replaces it with MomenTown. If you had pinned it to the taskbar, pin it again. On a Mac, the update keeps the file's name, "Agent town", in Applications. If you install from the `.dmg` instead, delete the old one.
 
 ## Run it from the code
 
@@ -115,7 +119,7 @@ The first build downloads its parts and takes several minutes. The installer lan
 
 GitHub builds both installers, so you need neither a Mac nor a clean Windows PC.
 
-1. Raise `version` in `app/Cargo.toml`, run `cargo update -p agent-town` in `app`, and push.
+1. Raise `version` in `app/Cargo.toml`, run `cargo update -p momentown` in `app`, and push.
 2. Start the build. It tests the app on both systems, including a real update, and makes a draft release:
 
    ```powershell

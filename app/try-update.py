@@ -1,4 +1,5 @@
-"""Updates a real installed copy: 0.0.1 to the version just built. For GitHub's machines: it replaces the installed app.
+"""Updates a real installed copy: 0.0.1, still called Agent town, to the version just built. For GitHub's machines: it
+replaces the installed app.
 
 First it offers a damaged update, which must be refused, then the good one.
 """
@@ -24,29 +25,36 @@ SERVED = OUT.parent / "served"
 if WINDOWS:
     import winreg
 
-    UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Agent town"
+    UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
     LOCAL = Path(os.environ["LOCALAPPDATA"])
-    PROGRAM = LOCAL / "Agent town" / "agent-town.exe"
+    OLD_PROGRAM = LOCAL / "Agent town" / "agent-town.exe"
+    PROGRAM = LOCAL / "MomenTown" / "momentown.exe"
+    START_MENU = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
 else:
     LOCAL = Path.home() / "Library/Application Support"
-    PROGRAM = Path("/Applications/Agent town.app/Contents/MacOS/agent-town")
-DATA = LOCAL / "Agent town data"
+    OLD_PROGRAM = Path("/Applications/Agent town.app/Contents/MacOS/agent-town")
+    PROGRAM = OLD_PROGRAM.with_name("momentown")  # an update leaves the bundle's own name alone
+DATA = LOCAL / "Agent town data"  # already there, so both versions have to go on using it
 
 
 def install_old() -> None:
+    DATA.mkdir(exist_ok=True)
     if WINDOWS:
         (setup,) = BUNDLE.glob(f"nsis/*_{OLD}_*-setup.exe")
         subprocess.run([setup, "/S"], check=True)
     else:
-        app = PROGRAM.parents[2]
+        app = OLD_PROGRAM.parents[2]
         shutil.rmtree(app, ignore_errors=True)
         subprocess.run(["ditto", BUNDLE / "macos" / app.name, app], check=True)
 
 
-def installed() -> str:
+def installed(name: str = "MomenTown") -> str | None:
     if WINDOWS:  # not from the program itself: reading that while the installer replaces it makes the installer fail
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL) as key:
-            return winreg.QueryValueEx(key, "DisplayVersion")[0]
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"{UNINSTALL}\{name}") as key:
+                return winreg.QueryValueEx(key, "DisplayVersion")[0]
+        except FileNotFoundError:
+            return None
     return plistlib.loads((PROGRAM.parents[1] / "Info.plist").read_bytes())["CFBundleShortVersionString"]
 
 
@@ -58,12 +66,17 @@ def program_version() -> str:
     return subprocess.run(["powershell", "-NoProfile", command], capture_output=True, text=True).stdout.strip()
 
 
+def old_app_is_gone() -> bool:
+    leftovers = installed("Agent town") or OLD_PROGRAM.parent.exists() or (START_MENU / "Agent town.lnk").exists()
+    return not leftovers and (START_MENU / "MomenTown.lnk").exists()
+
+
 def start() -> None:
-    subprocess.Popen([PROGRAM] if WINDOWS else ["open", PROGRAM.parents[2]])
+    subprocess.Popen([OLD_PROGRAM] if WINDOWS else ["open", OLD_PROGRAM.parents[2]])
 
 
 def stop() -> None:
-    subprocess.run(["taskkill", "/F", "/IM", PROGRAM.name] if WINDOWS else ["pkill", "-9", "-x", PROGRAM.name], check=True)
+    subprocess.run(["taskkill", "/F", "/IM", OLD_PROGRAM.name] if WINDOWS else ["pkill", "-9", "-x", OLD_PROGRAM.name], check=True)
     wait("the town has stopped", lambda: not answers())
 
 
@@ -77,7 +90,7 @@ def answers() -> bool:
 def press_first_button() -> bool:
     """Press "Update" or "OK" in the app's question. False while there is none."""
     if not WINDOWS:
-        script = f"""tell application "System Events" to tell process "{PROGRAM.name}"
+        script = f"""tell application "System Events" to tell process "{OLD_PROGRAM.name}"
             repeat with w in windows
                 if exists sheet 1 of w then set w to sheet 1 of w
                 repeat with b in buttons of w
@@ -100,7 +113,7 @@ def press_first_button() -> bool:
     while question:
         title = ctypes.create_unicode_buffer(200)
         user32.GetWindowTextW(ctypes.c_void_p(question), title, 200)
-        if title.value.startswith("Agent town") and user32.IsWindowVisible(ctypes.c_void_p(question)):
+        if title.value.startswith("MomenTown") and user32.IsWindowVisible(ctypes.c_void_p(question)):
             print("   question:", title.value)
             for button in (1000, 1):  # the dialog library's number for a first button with its own text, then plain OK
                 user32.PostMessageW(question, 0x0466, button, 0)  # TDM_CLICK_BUTTON
@@ -139,11 +152,11 @@ def main() -> None:
     latest("http://{}:{}".format(*ADDRESS), SERVED)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=SERVED)
     threading.Thread(target=http.server.ThreadingHTTPServer(ADDRESS, handler).serve_forever, daemon=True).start()
-    update = SERVED / f"Agent.town_{version()}_{UPDATES['windows-x86_64' if WINDOWS else 'darwin-aarch64']}"
+    update = SERVED / f"MomenTown_{version()}_{UPDATES['windows-x86_64' if WINDOWS else 'darwin-aarch64']}"
     good = update.read_bytes()
 
     install_old()
-    wait(f"{OLD} is installed", lambda: installed() == OLD)
+    wait(f"{OLD} is installed", lambda: installed("Agent town") == OLD)
     update.write_bytes(good[:-1] + bytes([good[-1] ^ 1]))
     start()
     wait("the town answers", answers)
@@ -153,7 +166,7 @@ def main() -> None:
     time.sleep(5)
     screenshot("refused.png")
     wait("it says the damaged update was not installed", press_first_button)
-    wait(f"it is still {OLD}", lambda: installed() == OLD and answers())
+    wait(f"it is still {OLD}", lambda: installed("Agent town") == OLD and answers())
     stop()
 
     update.write_bytes(good)
@@ -165,9 +178,11 @@ def main() -> None:
     wait(f"{version()} is installed", lambda: installed() == version())
     wait("the new version opened by itself and answers", answers)
     wait(f"its program file is {version()}", lambda: program_version() == version())
+    if WINDOWS:
+        wait("Agent town is gone, and MomenTown is in the Start menu", old_app_is_gone)
     time.sleep(5)
     screenshot("updated.png")
-    wait("chats and files are still there", lambda: (DATA / "kept.txt").exists() and (DATA / "town.db").exists())
+    wait("chats and files are still there", lambda: (DATA / "kept.txt").exists() and (DATA / "town.db").exists() and (DATA / "server.log").exists())
 
 
 main()

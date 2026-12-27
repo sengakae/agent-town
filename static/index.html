@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agent town</title>
+  <title>MomenTown</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
   <script src="speech.js" defer></script>
@@ -15,7 +15,7 @@
   <section id="usage" aria-label="Claude usage"></section>
 
   <nav aria-label="Agents and tasks">
-    <h1>Agent town</h1>
+    <h1>MomenTown</h1>
     <h2>Agents</h2>
     <ul id="agents"></ul>
     <h2>Tasks</h2>
@@ -27,6 +27,7 @@
       <h2 id="view-title">Chat</h2>
       <button id="stop" type="button" hidden>Stop</button>
       <button id="new-chat" type="button">New chat</button>
+      <button id="delete-task" type="button" hidden>Delete task</button>
     </header>
     <div id="view" tabindex="0" role="region" aria-labelledby="view-title"></div>
     <p id="problem" role="alert"></p>
@@ -44,5 +45,16 @@
       <div id="approvals"></div>
     </section>
   </aside>
+
+  <dialog id="confirm-delete" aria-labelledby="confirm-delete-title">
+    <form method="dialog">
+      <h2 id="confirm-delete-title">Delete this task?</h2>
+      <p>Its history is removed for good. The chat and any files stay.</p>
+      <div class="choices">
+        <button>Keep it</button>
+        <button value="delete">Delete task</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>
