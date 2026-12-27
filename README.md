@@ -59,7 +59,7 @@ Updating and uninstalling leave both alone.
 
 ## Updates
 
-From version 0.3.0 the app looks for a new version when it starts and once a day, and asks before installing it. You can also choose "Check for updates" in the tray or menu bar icon's menu. It never updates during a request, and it refuses an update that was not signed with this project's key.
+From version 0.3.0 the app looks for a new version when it starts and once a day, and asks before installing it. You can also choose "Check for updates" in the Help menu (on a Mac, the Agent town menu) or in the tray or menu bar icon's menu. "About Agent town" next to it shows your version. It never updates during a request, and it refuses an update that was not signed with this project's key.
 
 To get to 0.3.0 from an older version, run the new installer over it. If Windows asks, choose "Do not uninstall".
 
