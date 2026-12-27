@@ -154,5 +154,5 @@ The build needs the repository secret `TAURI_SIGNING_PRIVATE_KEY`. Keep a copy o
 | `processes.py` | Stops everything the agents started when the town stops |
 | `usage.py` | The Claude usage bar |
 | `static/` | The page |
-| `art/` | Draws the village, the lamplighter and the icons. Redraw the map with `.venv\Scripts\python art\village.py`. |
+| `art/` | Draws the village, the characters and the icons. `characters.md` describes the characters. Redraw them with `.venv\Scripts\python art\characters.py`, and the map with `art\village.py`. |
 | `app/` | The desktop app |
