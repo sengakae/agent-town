@@ -4,6 +4,7 @@
 // Pictures come only from the workspace, through /pictures/: a remote one would tell its site that you read this.
 const INLINE = /(`[^`]+`)|(!?\[[^\]]*\]\([^)\s]+\))|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)/;
 const WEB = /^https?:\/\//i;
+const UPLOAD = /^(\.\/)?uploads\//;
 
 function inline(text) {
   const parts = [];
@@ -27,7 +28,11 @@ function linkOrPicture(whole) {
     const src = "pictures/" + target.replace(/^\.?\//, "").split("/").map(encodeURIComponent).join("/");
     return el("img", { src, alt: label, title: label, loading: "lazy" });
   }
-  if (!WEB.test(target)) return label || target; // nothing to open from here
+  if (UPLOAD.test(target) && !target.includes("..") && !target.includes(":")) { // a file you attached
+    const href = target.replace(/^\.?\//, "").split("/").map(encodeURIComponent).join("/");
+    return el("a", { href, download: "" }, label || target);
+  }
+  if (!WEB.test(target)) return label || target; // nothing else in the workspace is served
   return el("a", { href: target, target: "_blank", rel: "noopener noreferrer" }, label || target);
 }
 

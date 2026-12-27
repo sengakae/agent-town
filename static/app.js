@@ -184,7 +184,11 @@ function drawTasks(state) {
   $("delete-chosen").textContent = `Delete ${chosen.size} selected`;
   draw("tasks", [state.tasks, [...asking], selectedTask(), [...chosen]], () => {
     if (!state.tasks.length) return [el("li", { className: "empty" }, "Work you hand out shows up here.")];
-    const projects = Map.groupBy(state.tasks, (task) => task.project); // newest project first, like the tasks
+    const projects = new Map(); // newest project first, like the tasks; not Map.groupBy, which older Mac WebViews lack
+    for (const task of state.tasks) {
+      if (!projects.has(task.project)) projects.set(task.project, []);
+      projects.get(task.project).push(task);
+    }
     return [...projects].map(([project, tasks]) => el("li", { className: "project" },
       el("h3", {}, project),
       el("ul", {}, ...tasks.map((task) => taskItem(task, asking)))));
