@@ -48,10 +48,10 @@ SPECIALIST_BUDGET_USD = 1.0
 SPECIALIST_MAX_TURNS = 40
 # What the villagers say on the map when work changes hands. Only for show: the specialist never sees it.
 TALK_LINES = {
-    "ask": "You, walking up to the specialist with the work",
-    "answer": "The specialist, taking it on",
-    "done": "The specialist, coming back to you when it went well, without naming a result you cannot know yet",
-    "thanks": "You, to that",
+    "ask": "You, telling the specialist what is wanted, such as: Hey, any idea when the next total solar eclipse is?",
+    "answer": "The specialist, taking it on with a thought about that very subject or how to go about it",
+    "done": "The specialist, back when it went well, saying what is finished but no result, as you cannot know it yet",
+    "thanks": "You, to that, with a last word on the subject",
 }
 # Keeps Claude Code's own memory of past runs out of the prompts. approvals.keep_inside is what blocks writing it.
 NO_MEMORY_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
@@ -227,8 +227,9 @@ def orchestrator_options(store: Store, on_waiting) -> ClaudeAgentOptions:
                 "brief": {"type": "string", "description": "Everything the specialist needs to know"},
                 "talk": {
                     "type": "object",
-                    "description": "The same handover as small talk between two friends in a village. Paraphrase loosely, "
-                    "in everyday words, never as an instruction or a status report. Vary it from task to task. "
+                    "description": "The same handover as a chat between two friends in a village. It is about the request: "
+                    "someone who only hears this knows what is wanted, so name the subject plainly, never just that you "
+                    "need help or have a job. Use everyday words, not an instruction or a status report. "
                     "Each line is under 80 characters, in the user's language.",
                     "properties": {key: {"type": "string", "description": about} for key, about in TALK_LINES.items()},
                     "required": list(TALK_LINES),

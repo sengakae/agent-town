@@ -4,14 +4,14 @@
 // walks to the town square to report back. One visit at a time, as the orchestrator is in all of them.
 const BESIDE = 8; // percent of the map's width between two who talk
 const CHECK_MS = 100;
-const SMALL_TALK = { // for tasks without lines of their own
-  ask: "Hey, got a minute? I could use your help.",
+const smallTalk = (title) => ({ // for tasks without lines of their own
+  ask: `Hey, got a minute? It's about this: “${title}”.`,
   answer: "Sure, leave it with me!",
-  done: "All finished! Come and see.",
+  done: `I'm back! “${title}” is all done.`,
   thanks: "Lovely, thank you!",
-  sorry: "Hmm, that one got the better of me. Sorry!",
+  sorry: `Sorry, “${title}” got the better of me.`,
   comfort: "No worries, thanks for trying.",
-};
+});
 
 const visits = []; // waiting for their turn
 let lastState = null, visiting = false;
@@ -26,7 +26,7 @@ function relay(state) {
   if (!state.busy && changed.some((task) => task.status === "failed")) return void visits.splice(0); // you stopped it
   if (document.hidden) return; // nobody is watching, and they would have to catch up later
   for (const task of changed.reverse().filter((task) => SPACES[task.specialist])) { // oldest first
-    const lines = { ...SMALL_TALK, ...JSON.parse(task.talk ?? "null") };
+    const lines = { ...smallTalk(task.title), ...JSON.parse(task.talk ?? "null") };
     if (!before.has(task.id)) visits.push(["orchestrator", task.specialist, lines.ask, lines.answer]);
     if (task.status === "done") visits.push([task.specialist, "orchestrator", lines.done, lines.thanks]);
     if (task.status === "failed") visits.push([task.specialist, "orchestrator", lines.sorry, lines.comfort]);
