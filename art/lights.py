@@ -1,6 +1,6 @@
 """The village's colours at each time of day, for village.py. Each list runs from shadow to light.
 
-Lantern yellow is missing on purpose: it means "needs you"."""
+Lantern yellow is missing on purpose: it means "needs you". Only the night has LAMP, for the lit street lamps."""
 
 LIGHTS = {
     "sunrise": {
@@ -44,6 +44,8 @@ LIGHTS = {
     },
     "night": {
         "OUTLINE": "1a2539", "GLASS": "aebbd3", "SHINE": "eef2fa",
+        # Street lamps are lit at night: a pale cream, far from lantern yellow, which still means "needs you".
+        "LAMP": ["d9cfae", "f1e8cc", "fdf9ee"],
         "GRASS": ["1d3637", "234041", "2a4a47", "335850", "4a7763"],
         "LEAF": ["16292f", "1c3a3c", "265049", "35665a", "4f8271"],
         "BLOSSOM": ["2c2944", "43395f", "5d4d7c", "7d6a9c", "a592bf"],

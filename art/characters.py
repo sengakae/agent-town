@@ -231,7 +231,7 @@ VILLAGERS = {
             ....KKKKKKKK....
         """,
     }),
-    "builder": ({
+    "carpenter": ({
         "o": "4f2750ff", "h": "ffd0dcff", "a": "f596b4ff", "A": "c25f8eff",  # hair
         "e": "3fb878ff",  # eye
         "p": "f3e6ccff", "P": "cbb698ff",  # shirt and pencil

@@ -33,6 +33,8 @@ const TRAY: &str = "town";
 const OPEN: &str = "open";
 const QUIT: &str = "quit";
 const UPDATE: &str = "update";
+const SETTINGS: &str = "settings";
+const SETTINGS_FILE: &str = "settings.json"; // read by data_folders in town.py
 const TRAY_ICON: Image<'_> = include_image!("icons/tray.png");
 const TRAY_ICON_WAITING: Image<'_> = include_image!("icons/tray-waiting.png");
 // Where each system serves pages/index.html.
@@ -64,6 +66,7 @@ fn main() {
             OPEN => bring_forward(app),
             QUIT => quit_or_ask(app),
             UPDATE => updates::check_now(app),
+            SETTINGS => choose_project_folder(app),
             _ => {} // the Mac menu bar's own items, such as Copy
         })
         .on_window_event(|window, event| {
@@ -129,7 +132,7 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The menu at the top of the window: the version, and a check for a newer one.
+/// The menu at the top of the window: settings, a check for a newer version, and the version.
 #[cfg(windows)]
 fn add_menu(app: &AppHandle) -> tauri::Result<()> {
     let version = AboutMetadata {
@@ -137,10 +140,11 @@ fn add_menu(app: &AppHandle) -> tauri::Result<()> {
         version: Some(app.package_info().version.to_string()),
         ..Default::default()
     };
-    let about = PredefinedMenuItem::about(app, Some("About MomenTown"), Some(version))?;
+    let settings = MenuItem::with_id(app, SETTINGS, "Settings...", true, None::<&str>)?;
     let update = MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?;
-    let help = Submenu::with_items(app, "Help", true, &[&about, &update])?;
-    app.set_menu(Menu::with_items(app, &[&help])?)?;
+    let about = PredefinedMenuItem::about(app, Some("About MomenTown"), Some(version))?;
+    let options = Submenu::with_items(app, "Options", true, &[&settings, &update, &about])?;
+    app.set_menu(Menu::with_items(app, &[&options])?)?;
     Ok(())
 }
 
@@ -152,7 +156,8 @@ fn add_menu(app: &AppHandle) -> tauri::Result<()> {
     if let Some(town) = menu.items()?.first().and_then(|item| item.as_submenu().cloned()) {
         town.remove_at(town.items()?.len() - 1)?; // Quit is the last one
         town.append(&MenuItem::with_id(app, QUIT, "Quit MomenTown", true, Some("Cmd+Q"))?)?;
-        town.insert(&MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?, 1)?; // below About
+        town.insert(&MenuItem::with_id(app, UPDATE, "Check for updates", true, None::<&str>)?, 0)?; // above About
+        town.insert(&MenuItem::with_id(app, SETTINGS, "Settings...", true, Some("Cmd+,"))?, 2)?; // below About
     }
     app.set_menu(menu)?;
     Ok(())
@@ -286,15 +291,49 @@ fn problem_page(problem: &str) -> Url {
     page
 }
 
-fn start_server(app: &AppHandle) -> Result<(ChildStdout, PathBuf), Box<dyn Error>> {
-    // The same folder as in town.py.
+/// Where the server keeps chats and settings: the same folder as in town.py.
+fn data_folder(app: &AppHandle) -> Result<PathBuf, Box<dyn Error>> {
     #[cfg(windows)]
     let local = PathBuf::from(env::var("LOCALAPPDATA")?);
     #[cfg(target_os = "macos")]
     let local = app.path().local_data_dir()?;
+    #[cfg(windows)]
+    let _ = app;
     let old = local.join("Agent town data"); // its name until 0.5.0
     let folder = if old.exists() { old } else { local.join("MomenTown data") };
     fs::create_dir_all(&folder)?;
+    Ok(folder)
+}
+
+/// Settings: the folder the agents work in. The server reads it as it starts, so it takes effect after a restart.
+fn choose_project_folder(app: &AppHandle) {
+    let mut picker = app.dialog().file().set_title("Choose the project folder");
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        picker = picker.set_parent(&window);
+    }
+    let app = app.clone();
+    picker.pick_folder(move |chosen| {
+        let Some(folder) = chosen.and_then(|path| path.into_path().ok()) else {
+            return; // cancelled
+        };
+        let saved = data_folder(&app).and_then(|data| {
+            let settings = serde_json::json!({ "project_folder": folder });
+            Ok(fs::write(data.join(SETTINGS_FILE), serde_json::to_vec_pretty(&settings)?)?)
+        });
+        let text = match saved {
+            Ok(()) => format!(
+                "The agents will work in {} from the next time MomenTown starts. \
+                 Quit it from the tray icon and open it again. The current chat starts over there.",
+                folder.display()
+            ),
+            Err(error) => format!("The folder could not be saved: {error}"),
+        };
+        app.dialog().message(text).title("Project folder").show(|_| {});
+    });
+}
+
+fn start_server(app: &AppHandle) -> Result<(ChildStdout, PathBuf), Box<dyn Error>> {
+    let folder = data_folder(app)?;
     let log = folder.join("server.log");
     let folder = app.path().resource_dir()?.join("town-server");
     let program = folder.join(format!("town-server{}", env::consts::EXE_SUFFIX));

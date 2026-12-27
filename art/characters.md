@@ -1,6 +1,6 @@
 # Character prompts
 
-Prompts for our own orchestrator, researcher, builder and librarian, in a tiny 16-bit RPG style.
+Prompts for our own orchestrator, researcher, carpenter and librarian, in a tiny 16-bit RPG style.
 
 Rules for every character: a JRPG sprite with a big rounded head and a slim body; teenager to young adult; human, with the face visible.
 
@@ -31,7 +31,7 @@ Rules for every character: a JRPG sprite with a big rounded head and a slim body
 >
 > Plain flat magenta background (#ff00ff). No anti-aliasing, blur, gradients, dithering, ground shadow, scenery, text or watermark. No yellow and no glowing light. Original character design.
 
-## Builder: the carpenter
+## Carpenter
 
 > Pixel art sprite of a single tiny game character: a young adult village carpenter, about 20. Pink hair with one lock over her shoulder, brick-red headband, green eyes, a pencil behind one ear, cream shirt with rolled sleeves, muted brick-red apron, dark leather tool belt, brown boots, a small hammer with a grey head held close against the body. Confident and friendly.
 >

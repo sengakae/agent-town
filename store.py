@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     cost_usd REAL,
     talk TEXT,
     asker TEXT NOT NULL DEFAULT 'orchestrator',
+    project TEXT NOT NULL DEFAULT 'General',
+    trusted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT
 );
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 """
 CHAT_LIMIT = 200
+DEFAULT_PROJECT = "General"
 
 
 def claim_town(path: str | Path) -> sqlite3.Connection:
@@ -63,6 +66,13 @@ class Store:
             self.db.execute("ALTER TABLE tasks ADD COLUMN talk TEXT")
         if "asker" not in columns:  # from before 0.5.0
             self.db.execute("ALTER TABLE tasks ADD COLUMN asker TEXT NOT NULL DEFAULT 'orchestrator'")
+        if "project" not in columns:  # from before 0.6.0
+            self.db.execute(f"ALTER TABLE tasks ADD COLUMN project TEXT NOT NULL DEFAULT '{DEFAULT_PROJECT}'")
+            self.db.execute("ALTER TABLE tasks ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0")
+        with self.db:  # the Builder became the Carpenter in 0.6.0
+            self.db.execute("UPDATE tasks SET specialist = 'carpenter' WHERE specialist = 'builder'")
+            self.db.execute("UPDATE tasks SET asker = 'carpenter' WHERE asker = 'builder'")
+            self.db.execute("UPDATE events SET actor = 'carpenter' WHERE actor = 'builder'")
 
     def close(self) -> None:
         self.db.close()
@@ -72,13 +82,20 @@ class Store:
             self._insert_event(actor, kind, body, task_id)
 
     def start_task(
-        self, title: str, specialist: str, brief: str, talk: str | None = None, asker: str = "orchestrator"
+        self,
+        title: str,
+        specialist: str,
+        brief: str,
+        talk: str | None = None,
+        asker: str = "orchestrator",
+        project: str = DEFAULT_PROJECT,
     ) -> int:
         """talk is what the villagers say about it on the map, as JSON."""
         with self.db:
             task_id = self.db.execute(
-                "INSERT INTO tasks (title, specialist, brief, talk, asker, status) VALUES (?, ?, ?, ?, ?, 'working')",
-                (title, specialist, brief, talk, asker),
+                "INSERT INTO tasks (title, specialist, brief, talk, asker, project, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'working')",
+                (title, specialist, brief, talk, asker, project.strip() or DEFAULT_PROJECT),
             ).lastrowid
             self._insert_event(asker, "delegated", f"Passed to {specialist}: {title}", task_id)
         return task_id
@@ -96,11 +113,31 @@ class Store:
 
     def delete_task(self, task_id: int) -> bool:
         """Remove a finished task and its history for good. Returns False if there is no such finished task."""
+        return self.delete_tasks([task_id]) == 1
+
+    def delete_tasks(self, task_ids: list[int]) -> int:
+        """Remove these finished tasks and their history for good, all in one go. Returns how many went."""
+        marks = ", ".join("?" * len(task_ids)) or "NULL"
+        finished = f"SELECT id FROM tasks WHERE id IN ({marks}) AND status != 'working'"
         with self.db:
-            finished = "SELECT id FROM tasks WHERE id = ? AND status != 'working'"
             for table in ("events", "approvals"):
-                self.db.execute(f"DELETE FROM {table} WHERE task_id IN ({finished})", (task_id,))
-            return self.db.execute(f"DELETE FROM tasks WHERE id IN ({finished})", (task_id,)).rowcount == 1
+                self.db.execute(f"DELETE FROM {table} WHERE task_id IN ({finished})", task_ids)
+            return self.db.execute(f"DELETE FROM tasks WHERE id IN ({finished})", task_ids).rowcount
+
+    def projects(self) -> list[str]:
+        return [row[0] for row in self.db.execute("SELECT project FROM tasks GROUP BY project ORDER BY MIN(id)")]
+
+    def trust_task(self, task_id: int) -> None:
+        """Approve every later request of this one task, and those already waiting. Never any other task."""
+        with self.db:
+            self.db.execute("UPDATE tasks SET trusted = 1 WHERE id = ? AND status = 'working'", (task_id,))
+        for approval in self.pending_approvals():
+            if approval["task_id"] == task_id:
+                self.settle_approval(approval["id"], "approved")
+
+    def trusted(self, task_id: int) -> bool:
+        row = self.task(task_id)
+        return bool(row and row["trusted"] and row["status"] == "working")
 
     def tasks(self) -> list[sqlite3.Row]:
         return self.db.execute("SELECT * FROM tasks ORDER BY id").fetchall()
@@ -120,6 +157,11 @@ class Store:
             (CHAT_LIMIT,),
         ).fetchall()
         return rows[::-1]
+
+    def linked_texts(self) -> list[str]:
+        """What the page draws links in: the current chat and each finished task's result."""
+        done = self.db.execute("SELECT body FROM events WHERE kind = 'done' AND task_id IS NOT NULL").fetchall()
+        return [row["body"] for row in (*self.chat(), *done)]
 
     def request_approval(self, task_id: int, summary: str, preview: str) -> int:
         with self.db:

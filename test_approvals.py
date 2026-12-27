@@ -19,7 +19,7 @@ class ApprovalTest(unittest.TestCase):
         self.workspace.mkdir()
         self.store = Store(":memory:")
         self.addCleanup(self.store.close)
-        self.task_id = self.store.start_task("Write a note", "builder", "Write note.txt")
+        self.task_id = self.store.start_task("Write a note", "carpenter", "Write note.txt")
 
     def review(self, tool_name, tool_input, answer=None):
         def on_waiting(approval):
@@ -36,6 +36,20 @@ class ApprovalTest(unittest.TestCase):
             result = self.review("Write", {"file_path": "note.txt", "content": "hi"}, answer)
             self.assertEqual(result.behavior, behavior)
         self.assertEqual(self.kinds(), ["delegated", "asked", "approved", "asked", "denied"])
+
+    def test_approve_all_covers_one_task_only_and_never_what_is_refused(self):
+        other = self.store.start_task("Another", "carpenter", "Other work")
+        waiting = self.store.request_approval(self.task_id, "Create a.txt", "+a")
+        self.store.trust_task(self.task_id)
+        self.assertEqual(self.store.approval(waiting)["status"], "approved")  # what already waited goes too
+        self.assertEqual(self.review("Write", {"file_path": "b.txt", "content": "b"}).behavior, "allow")
+        self.assertEqual(self.review("Write", {"file_path": "../out.txt", "content": "x"}).behavior, "deny")
+        self.assertEqual(self.kinds()[-1], "approved")
+        self.assertFalse(self.store.trusted(other))
+        self.store.finish_task(self.task_id, "done", "ok")
+        self.assertFalse(self.store.trusted(self.task_id))  # finished tasks trust nothing
+        self.store.trust_task(self.task_id)
+        self.assertFalse(self.store.trusted(self.task_id))
 
     def test_only_workspace_file_changes_can_be_approved(self):
         outside = str(self.workspace.parent / "escape.txt")

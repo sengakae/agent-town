@@ -22,6 +22,9 @@ async def review(store: Store, task_id: int, workspace: Path, tool_name: str, to
     request = describe(workspace, tool_name, tool_input)
     if request is None:
         return PermissionResultDeny(message=REFUSED)
+    if store.trusted(task_id):  # the user chose "Approve all" for this task; still logged, still kept inside
+        store.log("user", "approved", f"{request[0]} (approved with all of this task)", task_id)
+        return PermissionResultAllow()
     approval_id = store.request_approval(task_id, *request)
     try:
         on_waiting(store.approval(approval_id))
@@ -98,7 +101,7 @@ def describe_command(command: str) -> tuple[str, str]:
     cut = len(lines) > 1 or len(lines[0]) > SUMMARY_CHARS
     summary = f"Run: {lines[0][:SUMMARY_CHARS]}{'…' if cut else ''}"
     notes = [
-        "Starts in the Builder's folder, but can reach anything your account can.",
+        "Starts in the Carpenter's folder, but can reach anything your account can.",
         f"Lines: {len(lines)}. Characters: {len(command)}.",
     ]
     if lines != raw:

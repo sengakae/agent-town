@@ -15,15 +15,18 @@ const EVENT_LABELS = {
   failed: "Failed",
 };
 // Where each agent stands on the map (drawn by art/village.py), as percentages from its left and top edges.
-const PLACES = { orchestrator: [50, 36], researcher: [28, 19], builder: [72, 48], librarian: [26, 48.8] };
+const PLACES = { orchestrator: [50, 36], researcher: [28, 19], carpenter: [72, 48], librarian: [26, 48.8] };
 const MINUTE_HAND = 7, HOUR_HAND = 4; // in pixels of the map's art
-const DRAWN = ["orchestrator", "researcher", "builder", "librarian"]; // agents with a sheet in static/characters/, such as "builder"; the rest get a circle
+const DRAWN = ["orchestrator", "researcher", "carpenter", "librarian"]; // agents with a sheet in static/characters/, such as "carpenter"; the rest get a circle
 const STATUS_LABELS = {
   working: "Working", waiting: "Waiting", asking: "Needs you", idle: "Idle", done: "Done", failed: "Failed",
 };
 
 const $ = (id) => document.getElementById(id);
 const drawn = {}; // what each pane last showed, so an unchanged pane is left alone
+const chosen = new Set(); // tasks ticked for deleting together
+const attached = []; // files picked for the next message
+const PICTURE = /\.(png|jpe?g|gif|webp)$/i; // the kinds the server shows in the chat
 let queueChangedAt = 0;
 
 function el(tag, props = {}, ...children) {
@@ -58,7 +61,7 @@ function capitalize(name) {
 }
 
 async function call(path, body) {
-  const options = body && {
+  const options = body instanceof Blob ? { method: "POST", body } : body && {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -175,14 +178,37 @@ function drawAgents(agents) {
 
 function drawTasks(state) {
   const asking = new Set(state.approvals.map((a) => a.task_id));
-  draw("tasks", [state.tasks, [...asking], selectedTask()], () => {
+  const finished = new Set(state.tasks.filter((t) => t.status !== "working").map((t) => t.id));
+  [...chosen].filter((id) => !finished.has(id)).forEach((id) => chosen.delete(id)); // gone, or not deletable
+  $("delete-chosen").hidden = !chosen.size;
+  $("delete-chosen").textContent = `Delete ${chosen.size} selected`;
+  draw("tasks", [state.tasks, [...asking], selectedTask(), [...chosen]], () => {
     if (!state.tasks.length) return [el("li", { className: "empty" }, "Work you hand out shows up here.")];
-    return state.tasks.map((task) => {
-      const link = el("a", { href: `#task-${task.id}`, id: `task-link-${task.id}` }, task.title);
-      if (task.id === selectedTask()) link.setAttribute("aria-current", "page");
-      return el("li", {}, link, status(asking.has(task.id) ? "asking" : task.status));
-    });
+    const projects = new Map(); // newest project first, like the tasks; not Map.groupBy, which older Mac WebViews lack
+    for (const task of state.tasks) {
+      if (!projects.has(task.project)) projects.set(task.project, []);
+      projects.get(task.project).push(task);
+    }
+    return [...projects].map(([project, tasks]) => el("li", { className: "project" },
+      el("h3", {}, project),
+      el("ul", {}, ...tasks.map((task) => taskItem(task, asking)))));
   });
+}
+
+function taskItem(task, asking) {
+  const link = el("a", { href: `#task-${task.id}`, id: `task-link-${task.id}` }, task.title);
+  if (task.id === selectedTask()) link.setAttribute("aria-current", "page");
+  const tick = el("input", {
+    type: "checkbox", id: `choose-${task.id}`, checked: chosen.has(task.id), disabled: task.status === "working",
+    title: task.status === "working" ? "Still being worked on" : "Select to delete",
+  });
+  tick.setAttribute("aria-label", `Select ${task.title}`);
+  tick.addEventListener("change", () => {
+    if (tick.checked) chosen.add(task.id);
+    else chosen.delete(task.id);
+    act(refresh);
+  });
+  return el("li", {}, tick, link, status(asking.has(task.id) ? "asking" : task.status));
 }
 
 function drawApprovals(state) {
@@ -199,6 +225,7 @@ function drawApprovals(state) {
       diff(approval.preview),
       el("div", { className: "answers" },
         answerButton(approval, "approved", "Approve"),
+        answerButton(approval, "approved_all", "Approve all for this task"),
         answerButton(approval, "denied", "Decline"))));
   });
   if (changed) queueChangedAt = Date.now();
@@ -226,7 +253,8 @@ function drawChat(state) {
   return drawView("Chat", [state.chat, state.busy, waiting], () => {
     const messages = state.chat.map((event) => el("article", { className: `${event.actor} ${event.kind}` },
       el("header", {}, el("strong", {}, event.actor === "user" ? "You" : "Orchestrator"), time(event.at)),
-      el("p", {}, event.kind === "failed" ? `That didn't work: ${event.body}` : event.body)));
+      event.kind === "failed" ? el("p", {}, `That didn't work: ${event.body}`)
+        : el("div", { className: "markdown" }, ...markdown(event.body)))); // yours too, for what you attached
     if (state.busy) {
       messages.push(el("p", { className: "empty" }, waiting ? "Waiting for your answer." : "Working on it."));
     } else if (!messages.length) {
@@ -246,6 +274,7 @@ function drawTask({ task, events }) {
 }
 
 function eventBody(event) {
+  if (event.kind === "done") return el("div", { className: "markdown" }, ...markdown(event.body));
   if (event.kind !== "tool") return el("p", {}, event.body);
   const split = event.body.indexOf(" ");
   return el("details", {}, el("summary", {}, event.body.slice(0, split)), el("p", {}, event.body.slice(split + 1)));
@@ -285,7 +314,8 @@ async function refresh() {
   else drawChat(state);
   $("composer").hidden = $("new-chat").hidden = Boolean(detail);
   $("delete-task").hidden = !detail || detail.task.status === "working";
-  $("send").disabled = $("new-chat").disabled = state.busy;
+  $("send").disabled = state.full; // more can be asked while it works, up to a few at once
+  $("new-chat").disabled = state.busy;
   $("stop").hidden = !state.busy;
 }
 
@@ -321,9 +351,30 @@ async function poll() {
 $("composer").addEventListener("submit", async (event) => {
   event.preventDefault();
   if ($("send").disabled) return;
+  const text = $("message").value.trim(), files = [...attached];
+  if (!text && !files.length) return;
   $("send").disabled = true;
-  if (await act(() => call("/api/messages", { text: $("message").value }))) $("message").value = "";
-  else $("send").disabled = false;
+  const sent = await act(async () => {
+    const saved = await Promise.all(files.map((file) => call(`/api/uploads?name=${encodeURIComponent(file.name)}`, file)));
+    const links = files.map((file, i) =>
+      `${PICTURE.test(file.name) ? "!" : ""}[${file.name.replace(/[[\]]/g, "")}](${saved[i].path})`);
+    await call("/api/messages", { text: [text, ...links].filter(Boolean).join("\n\n") });
+  });
+  if (!sent) { $("send").disabled = false; return; }
+  $("message").value = "";
+  attached.length = 0;
+  drawAttachments();
+});
+function drawAttachments() {
+  $("attachments").replaceChildren(...attached.map((file, i) => el("li", {}, file.name,
+    el("button", { type: "button", title: `Remove ${file.name}`, ariaLabel: `Remove ${file.name}`,
+      onclick: () => { attached.splice(i, 1); drawAttachments(); } }, "×"))));
+}
+$("attach").addEventListener("click", () => $("attach-input").click());
+$("attach-input").addEventListener("change", () => {
+  attached.push(...$("attach-input").files);
+  $("attach-input").value = ""; // so picking the same file again still counts
+  drawAttachments();
 });
 $("message").addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -336,15 +387,21 @@ $("stop").addEventListener("click", async () => {
   await act(() => call("/api/stop", {}));
   $("stop").disabled = false;
 });
-$("delete-task").addEventListener("click", () => {
-  const dialog = $("confirm-delete"), taskId = selectedTask();
+/** Asks first, then deletes these tasks for good. */
+function confirmDelete(ids) {
+  const dialog = $("confirm-delete"), many = ids.length > 1;
+  $("confirm-delete-title").textContent = many ? `Delete ${ids.length} tasks?` : "Delete this task?";
+  $("confirm-delete-yes").textContent = many ? `Delete ${ids.length} tasks` : "Delete task";
   dialog.returnValue = ""; // Escape keeps whatever the last answer was
   dialog.onclose = () => dialog.returnValue === "delete" && act(async () => {
-    await call(`/api/tasks/${taskId}/delete`, {});
-    location.hash = "chat";
+    await call("/api/tasks/delete", { ids });
+    ids.forEach((id) => chosen.delete(id));
+    if (ids.includes(selectedTask())) location.hash = "chat";
   });
   dialog.showModal();
-});
+}
+$("delete-task").addEventListener("click", () => confirmDelete([selectedTask()]));
+$("delete-chosen").addEventListener("click", () => confirmDelete([...chosen]));
 window.addEventListener("hashchange", () => act(refresh));
 
 poll();

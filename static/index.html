@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="speech.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="markdown.js" defer></script>
   <script src="walk.js" defer></script>
   <script src="visits.js" defer></script>
 </head>
@@ -19,6 +20,7 @@
     <h2>Agents</h2>
     <ul id="agents"></ul>
     <h2>Tasks</h2>
+    <button id="delete-chosen" type="button" hidden>Delete selected</button>
     <ul id="tasks"></ul>
   </nav>
 
@@ -33,8 +35,11 @@
     <p id="problem" role="alert"></p>
     <form id="composer">
       <label for="message">Message the orchestrator</label>
-      <textarea id="message" rows="3" maxlength="20000" required></textarea>
+      <textarea id="message" rows="3" maxlength="20000"></textarea>
+      <button id="attach" type="button" title="Attach files">Attach</button>
       <button id="send">Send</button>
+      <input id="attach-input" type="file" multiple hidden>
+      <ul id="attachments" aria-label="Attached files"></ul>
     </form>
   </main>
 
@@ -49,10 +54,10 @@
   <dialog id="confirm-delete" aria-labelledby="confirm-delete-title">
     <form method="dialog">
       <h2 id="confirm-delete-title">Delete this task?</h2>
-      <p>Its history is removed for good. The chat and any files stay.</p>
+      <p>History is removed for good. The chat and any files stay.</p>
       <div class="choices">
-        <button>Keep it</button>
-        <button value="delete">Delete task</button>
+        <button>Keep</button>
+        <button id="confirm-delete-yes" value="delete">Delete task</button>
       </div>
     </form>
   </dialog>

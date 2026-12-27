@@ -22,11 +22,13 @@ from town import (
     ask,
     data_folders,
     delegate,
+    orchestrator_options,
+    project_folder,
     specialist_options,
     start_new_chat,
 )
 
-JOB = {"specialist": "builder", "title": "Write a note", "brief": "Write note.txt"}
+JOB = {"specialist": "carpenter", "title": "Write a note", "brief": "Write note.txt"}
 
 
 async def succeeds(prompt, options, on_event):
@@ -51,9 +53,24 @@ class FoldersTest(unittest.TestCase):
                 mock.patch.dict(os.environ, LOCALAPPDATA="local"),
             ):
                 with mock.patch.object(Path, "exists", return_value=False):
-                    self.assertEqual(data_folders(), (local / "MomenTown data", Path.home() / "MomenTown"))
+                    self.assertEqual(data_folders(), (local / "MomenTown data", Path.home() / "momentown"))
                 with mock.patch.object(Path, "exists", return_value=True):  # from before the app was renamed
                     self.assertEqual(data_folders(), (local / "Agent town data", Path.home() / "Agent town"))
+
+    def test_the_project_folder_comes_from_settings_when_it_is_usable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder) / "settings.json"
+            chosen = str(Path(folder).resolve() / "projects")
+            for text, expected in (
+                (json.dumps({"project_folder": chosen}), Path(chosen)),
+                (json.dumps({"project_folder": "relative/path"}), None),
+                (json.dumps({"project_folder": 7}), None),
+                ("[1, 2]", None),
+                ("not json", None),
+            ):
+                settings.write_text(text, encoding="utf-8")
+                self.assertEqual(project_folder(settings), expected, text)
+            self.assertIsNone(project_folder(Path(folder) / "missing.json"))
 
     def test_problems_the_user_can_fix_are_explained(self):
         store = Store(":memory:")
@@ -106,8 +123,61 @@ class DelegateTest(unittest.TestCase):
             for _ in range(2):
                 store = Store(path)
                 task = store.task(1)
-                self.assertEqual((task["title"], task["talk"], task["asker"]), ("Old", None, "orchestrator"))
+                self.assertEqual(
+                    (task["title"], task["talk"], task["asker"], task["specialist"], task["project"], task["trusted"]),
+                    ("Old", None, "orchestrator", "carpenter", "General", 0),
+                )
                 store.close()
+
+    def test_tasks_keep_their_project_and_a_passed_on_task_stays_in_it(self):
+        handles = []
+
+        async def run(prompt, options, on_event):
+            if prompt == "Who?":
+                await handles[0]({"specialist": "researcher", "title": "Look it up", "brief": "Who won?"})
+            return SimpleNamespace(result="ok", total_cost_usd=0)
+
+        self.delegate({**JOB, "project": "Garden"}, succeeds)
+        self.delegate({**JOB, "project": "  "}, succeeds)
+        with mock.patch("town.delegation", side_effect=lambda helpers, handle: handles.append(handle)):
+            self.delegate({"specialist": "librarian", "title": "Winner", "brief": "Who?", "project": "Race"}, run)
+        self.assertEqual([t["project"] for t in self.store.tasks()], ["Garden", "General", "Race", "Race"])
+        self.assertEqual(self.store.projects(), ["Garden", "General", "Race"])
+
+    def test_a_busy_specialist_takes_no_second_task(self):
+        self.store.start_task("First", "carpenter", "Busy")
+        reply = self.delegate(JOB, succeeds)
+        self.assertTrue(reply["is_error"])
+        self.assertIn("busy", reply["content"][0]["text"])
+        self.assertEqual(len(self.store.tasks()), 1)
+        self.assertFalse(self.delegate({**JOB, "specialist": "researcher"}, succeeds)["is_error"])
+
+    def test_a_side_message_forks_the_chat_and_the_next_one_hears_it(self):
+        seen = []
+
+        async def answers(prompt, options, on_event=None, on_session=None):
+            seen.append((prompt, options.resume, options.fork_session))
+            on_session("fork" if options.fork_session else "kept")
+            return SimpleNamespace(result="sure", total_cost_usd=0)
+
+        self.store.save_session(ORCHESTRATOR, "kept")
+        with mock.patch("town.run_agent", answers):
+            asyncio.run(ask(self.store, "on the side", side=True))
+            asyncio.run(ask(self.store, "next", missed=[("on the side", "sure")]))
+        self.assertEqual(seen[0], ("on the side", "kept", True))
+        self.assertIn("<user>on the side</user>\n<you>sure</you>", seen[1][0])
+        self.assertTrue(seen[1][0].endswith("next"))
+        self.assertEqual(self.store.session(ORCHESTRATOR), "kept")  # the fork's own session is never kept
+        self.assertEqual([e["body"] for e in self.store.chat()], ["on the side", "sure", "next", "sure"])
+
+    def test_the_orchestrator_reads_attachments_but_only_inside_the_workspace(self):
+        options = orchestrator_options(self.store, None)
+        self.assertEqual((options.tools, options.allowed_tools), (["Read"], [DELEGATE, "Read"]))
+        check = options.hooks["PreToolUse"][0].hooks[0]
+        inside = asyncio.run(check({"tool_name": "Read", "tool_input": {"file_path": "uploads/a.png"}}, None, None))
+        outside = asyncio.run(check({"tool_name": "Read", "tool_input": {"file_path": str(ROOT / "town.py")}}, None, None))
+        self.assertEqual(inside, {})
+        self.assertEqual(outside["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_failure_is_recorded_and_reported(self):
         reply = self.delegate(JOB, raises(RuntimeError("out of budget")))
@@ -132,7 +202,7 @@ class DelegateTest(unittest.TestCase):
             briefs.append(prompt)
             if len(briefs) > 1:
                 return SimpleNamespace(result="Anton won", total_cost_usd=0.2)
-            for name in ("builder", "researcher", "researcher"):  # not allowed, passed on, too late
+            for name in ("carpenter", "researcher", "researcher"):  # not allowed, passed on, too late
                 next_job = {"specialist": name, "title": "Find the winner", "brief": "Who won? I think Anton."}
                 replies.append((await handles[0](next_job))["is_error"])
             self.assertEqual([t["status"] for t in self.store.tasks()], ["working"])
@@ -152,7 +222,7 @@ class DelegateTest(unittest.TestCase):
         )
 
     def test_only_the_librarian_can_pass_work_on(self):
-        for name, tools in (("librarian", [DELEGATE]), ("researcher", ["WebSearch", "WebFetch"]), ("builder", [])):
+        for name, tools in (("librarian", [DELEGATE]), ("researcher", ["WebSearch", "WebFetch"]), ("carpenter", [])):
             options = specialist_options(SPECIALISTS[name], None, None)
             self.assertEqual((options.allowed_tools, bool(options.mcp_servers)), (tools, name == "librarian"))
         self.assertEqual(SPECIALISTS["librarian"].tools, [])
