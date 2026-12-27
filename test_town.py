@@ -2,7 +2,10 @@
 import asyncio
 import contextlib
 import io
+import json
 import os
+import sqlite3
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,6 +72,28 @@ class DelegateTest(unittest.TestCase):
         task = self.store.task(1)
         self.assertEqual((task["status"], task["result"], task["cost_usd"]), ("done", "Wrote note.txt", 0.01))
         self.assertEqual([e["kind"] for e in self.store.events(1)], ["delegated", "tool", "done"])
+
+    def test_small_talk_is_kept_but_not_sent_to_the_specialist(self):
+        run = mock.AsyncMock(return_value=SimpleNamespace(result="ok", total_cost_usd=0))
+        self.delegate({**JOB, "talk": {"ask": "Got a minute?"}}, run)
+        self.assertEqual(json.loads(self.store.task(1)["talk"]), {"ask": "Got a minute?"})
+        self.assertEqual(run.await_args.args[0], JOB["brief"])
+
+    def test_a_database_from_before_small_talk_still_opens(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "town.db"
+            old = sqlite3.connect(path)
+            old.execute(
+                "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, specialist TEXT, brief TEXT, status TEXT,"
+                " result TEXT, cost_usd REAL, created_at TEXT, finished_at TEXT)"
+            )
+            old.execute("INSERT INTO tasks (title, specialist, status) VALUES ('Old', 'builder', 'done')")
+            old.commit()
+            old.close()
+            for _ in range(2):
+                store = Store(path)
+                self.assertEqual((store.task(1)["title"], store.task(1)["talk"]), ("Old", None))
+                store.close()
 
     def test_failure_is_recorded_and_reported(self):
         reply = self.delegate(JOB, raises(RuntimeError("out of budget")))

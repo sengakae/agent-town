@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     status TEXT NOT NULL CHECK (status IN ('working', 'done', 'failed')),
     result TEXT,
     cost_usd REAL,
+    talk TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT
 );
@@ -56,6 +57,8 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+        if "talk" not in {column["name"] for column in self.db.execute("PRAGMA table_info(tasks)")}:
+            self.db.execute("ALTER TABLE tasks ADD COLUMN talk TEXT")  # a database from before 0.4.0
 
     def close(self) -> None:
         self.db.close()
@@ -64,11 +67,12 @@ class Store:
         with self.db:
             self._insert_event(actor, kind, body, task_id)
 
-    def start_task(self, title: str, specialist: str, brief: str) -> int:
+    def start_task(self, title: str, specialist: str, brief: str, talk: str | None = None) -> int:
+        """talk is what the villagers say about it on the map, as JSON."""
         with self.db:
             task_id = self.db.execute(
-                "INSERT INTO tasks (title, specialist, brief, status) VALUES (?, ?, ?, 'working')",
-                (title, specialist, brief),
+                "INSERT INTO tasks (title, specialist, brief, talk, status) VALUES (?, ?, ?, ?, 'working')",
+                (title, specialist, brief, talk),
             ).lastrowid
             self._insert_event("orchestrator", "delegated", f"Passed to {specialist}: {title}", task_id)
         return task_id
