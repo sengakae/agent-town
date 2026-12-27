@@ -14,7 +14,17 @@ from unittest import mock
 from claude_agent_sdk import CLINotFoundError, ResultError
 
 from store import Store
-from town import ORCHESTRATOR, ROOT, SPECIALISTS, ask, data_folders, delegate, start_new_chat
+from town import (
+    DELEGATE,
+    ORCHESTRATOR,
+    ROOT,
+    SPECIALISTS,
+    ask,
+    data_folders,
+    delegate,
+    specialist_options,
+    start_new_chat,
+)
 
 JOB = {"specialist": "builder", "title": "Write a note", "brief": "Write note.txt"}
 
@@ -92,7 +102,8 @@ class DelegateTest(unittest.TestCase):
             old.close()
             for _ in range(2):
                 store = Store(path)
-                self.assertEqual((store.task(1)["title"], store.task(1)["talk"]), ("Old", None))
+                task = store.task(1)
+                self.assertEqual((task["title"], task["talk"], task["asker"]), ("Old", None, "orchestrator"))
                 store.close()
 
     def test_failure_is_recorded_and_reported(self):
@@ -110,6 +121,38 @@ class DelegateTest(unittest.TestCase):
             has_web = any(t.startswith("Web") for t in specialist.tools)
             has_files = any(not t.startswith("Web") for t in specialist.tools)
             self.assertFalse(has_web and has_files, name)
+
+    def test_librarian_passes_on_what_she_cannot_answer(self):
+        handles, briefs, replies = [], [], []
+
+        async def run(prompt, options, on_event):
+            briefs.append(prompt)
+            if len(briefs) > 1:
+                return SimpleNamespace(result="Anton won", total_cost_usd=0.2)
+            for name in ("builder", "researcher", "researcher"):  # not allowed, passed on, too late
+                next_job = {"specialist": name, "title": "Find the winner", "brief": "Who won? I think Anton."}
+                replies.append((await handles[0](next_job))["is_error"])
+            self.assertEqual([t["status"] for t in self.store.tasks()], ["working"])
+            return SimpleNamespace(result="Passed on.", total_cost_usd=0.01)
+
+        with mock.patch("town.delegation", side_effect=lambda helpers, handle: handles.append(handle)):
+            reply = self.delegate({"specialist": "librarian", "title": "Winner", "brief": "Who won?"}, run)
+        self.assertEqual(replies, [True, False, True])
+        self.assertEqual(briefs, ["Who won?", "Who won? I think Anton."])
+        self.assertIn("done by the researcher.\n<report>\nAnton won", reply["content"][0]["text"])
+        self.assertEqual(
+            [(t["asker"], t["specialist"], t["status"], t["result"]) for t in self.store.tasks()],
+            [
+                ("orchestrator", "librarian", "done", "Passed on to researcher: Find the winner"),
+                ("librarian", "researcher", "done", "Anton won"),
+            ],
+        )
+
+    def test_only_the_librarian_can_pass_work_on(self):
+        for name, tools in (("librarian", [DELEGATE]), ("researcher", ["WebSearch", "WebFetch"]), ("builder", [])):
+            options = specialist_options(SPECIALISTS[name], None, None)
+            self.assertEqual((options.allowed_tools, bool(options.mcp_servers)), (tools, name == "librarian"))
+        self.assertEqual(SPECIALISTS["librarian"].tools, [])
 
     def test_failed_request_is_remembered_and_new_chat_forgets(self):
         seen = []

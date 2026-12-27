@@ -1,4 +1,4 @@
-"""Draws the three villagers described in characters.md into static/characters/. Run with: python art/characters.py"""
+"""Draws the villagers described in characters.md into static/characters/. Run with: python art/characters.py"""
 from pathlib import Path
 
 from draw import png
@@ -335,6 +335,86 @@ VILLAGERS = {
             .KKKKKKKKKKK....
         """,
     }),
+    "librarian": ({
+        "o": "2e1a22ff", "h": "c08a62ff", "a": "8a5539ff", "A": "5f3729ff",  # hair
+        "G": "a8406aff", "c": "9fd0e6ff",  # glasses, whose lenses hide her eyes
+        "v": "8a62a8ff", "V": "5e4080ff",  # cardigan
+        "s": "4a4468ff", "S": "343050ff",  # skirt
+        "B": "3f8a66ff", "b": "2a5f4cff", "p": "f3e6ccff",  # book
+    }, {
+        "front": """
+            .....oooooo.....
+            ...oohhaaaaoo...
+            ..oahhhaaaaaAo..
+            .oahhaaaaaaaaAo.
+            .oaaaaaaaaaaaAo.
+            oaaahhaAaahhaAAo
+            oaaAaFFAAaFFAAAo
+            oaaAGGGFFGGGAAAo
+            oaaAwwcGGwwcAAAo
+            oaaAwccFFwccAAAo
+            oaaAfGGFFGGfAAAo
+            oaaAKfFFFFfKAAAo
+            oaaAKvwwwwvKAAAo
+            oaAAKvvwwvvKAAAo
+            .oAAvBBBBBBvAAo.
+            .oAKvBppppBVKAo.
+            ..KKFBBBBBBFKK..
+            ...KvBBbbBBVK...
+            ...KsssssssSK...
+            ...KssSssSsSK...
+            ....KDDKKDDK....
+            ....KKKKKKKK....
+        """,
+        "left": """
+            .....oooooo.....
+            ...oohhaaaoo....
+            ..oahhhaaaaAoo..
+            .oahhaaaaaaaaAo.
+            .oaaaaaaaaaaaAo.
+            oaahhaaahhaaaAAo
+            oaAFaAaaaaaaAAAo
+            ..KFGGAAaaaaaAAo
+            ..KGwcGGGaaaAAAo
+            ..KGccGFfAaaAAAo
+            ..KFGGFFfAaaAAAo
+            ...KFFffKAaaAAAo
+            ....KwwvKAaaAAo.
+            ....KwvvKAaaAAo.
+            ..KBBBvvvAaAAo..
+            ..KBpBvvvAaAo...
+            ..KBBFFFvVAo....
+            ..KBBBvvVK......
+            ..KKKsssssSK....
+            ....KssSssSK....
+            .....KDDDK......
+            .....KKKKK......
+        """,
+        "back": """
+            .....oooooo.....
+            ...oohhaaaaoo...
+            ..oahhhaaaaaAo..
+            .oahhaaaaaaaaAo.
+            .oaaaaaaaaaaaAo.
+            oaaahhaAahhaaAAo
+            oaaaaaaAaaaaaAAo
+            oaaaaaaAAaaaaAAo
+            oaaaAaaAAaaAaAAo
+            oaaAaaaAAaaaAAAo
+            oaaAaaAaaAaaAAAo
+            oaaAaaAaaAaAaAAo
+            oaAaaaAaaAaAaAAo
+            oaAaaAaaaAaAaAAo
+            .oAaaAaaAaaAAAo.
+            .oAAaAaaAaAAAAo.
+            ..KvAAaAAaAAVK..
+            ...KvvAAAAvVK...
+            ...KsssssssSK...
+            ...KssSssSsSK...
+            ....KDDKKDDK....
+            ....KKKKKKKK....
+        """,
+    }),
 }
 
 
@@ -346,7 +426,7 @@ SIDE_STRIDE = ("...K{0}{0}KKKK{1}{1}K...", "...KKKK..KKKK...")  # the bottom two
 
 def figure(name: str, view: str = "front", step: int = 0) -> list[list[str]]:
     own, drawings = VILLAGERS[name]
-    drawing = drawings[view].split()
+    drawing = drawings.get(view, drawings["left"]).split()  # without a "right", both sides look the same
     if len(drawing) != HEIGHT or any(len(line) != WIDTH for line in drawing):
         raise ValueError(f"{name}, {view}, must be {WIDTH} x {HEIGHT} pixels")
     if step:

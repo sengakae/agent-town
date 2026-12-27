@@ -14,10 +14,13 @@ const EVENT_LABELS = {
   done: "Finished",
   failed: "Failed",
 };
-// Where each agent stands on map.png (drawn by art/village.py), as percentages from its left and top edges.
-const PLACES = { orchestrator: [50, 36], researcher: [28, 19], builder: [72, 48] };
-const DRAWN = ["orchestrator", "researcher", "builder"]; // agents with a sheet in static/characters/, such as "builder"; the rest get a circle
-const STATUS_LABELS = { working: "Working", done: "Done", failed: "Failed", waiting: "Needs you", idle: "Idle" };
+// Where each agent stands on the map (drawn by art/village.py), as percentages from its left and top edges.
+const PLACES = { orchestrator: [50, 36], researcher: [28, 19], builder: [72, 48], librarian: [26, 48.8] };
+const MINUTE_HAND = 7, HOUR_HAND = 4; // in pixels of the map's art
+const DRAWN = ["orchestrator", "researcher", "builder", "librarian"]; // agents with a sheet in static/characters/, such as "builder"; the rest get a circle
+const STATUS_LABELS = {
+  working: "Working", waiting: "Waiting", asking: "Needs you", idle: "Idle", done: "Done", failed: "Failed",
+};
 
 const $ = (id) => document.getElementById(id);
 const drawn = {}; // what each pane last showed, so an unchanged pane is left alone
@@ -76,13 +79,17 @@ function selectedTask() {
 }
 
 function agentsIn(state) {
-  const waiting = new Set(state.approvals.map((a) => a.task_id));
+  const asking = new Set(state.approvals.map((a) => a.task_id));
+  const handedOut = state.tasks.some((t) => t.status === "working"); // the orchestrator waits for the result
   return [
-    { name: "orchestrator", description: "The one you talk to.", status: state.busy ? "working" : "idle" },
+    {
+      name: "orchestrator", description: "The one you talk to.",
+      status: !state.busy ? "idle" : handedOut ? "waiting" : "working",
+    },
     ...state.specialists.map((specialist) => {
       const active = state.tasks.filter((t) => t.specialist === specialist.name && t.status === "working");
-      const task = active.find((t) => waiting.has(t.id)) ?? active[0]; // the one that needs the user comes first
-      return { ...specialist, task, status: !task ? "idle" : waiting.has(task.id) ? "waiting" : "working" };
+      const task = active.find((t) => asking.has(t.id)) ?? active[0]; // the one that needs the user comes first
+      return { ...specialist, task, status: !task ? "idle" : asking.has(task.id) ? "asking" : "working" };
     }),
   ];
 }
@@ -107,15 +114,41 @@ function drawUsage({ limits, problem }) {
 
 function figure(agent) {
   if (!DRAWN.includes(agent.name)) {
-    return el("span", { className: "circle" }, agent.status === "waiting" ? "!" : agent.name[0].toUpperCase());
+    return el("span", { className: "circle" }, agent.status === "asking" ? "!" : agent.name[0].toUpperCase());
   }
   const sprite = el("span", { className: "sprite" });
   sprite.style.backgroundImage = `url("characters/${agent.name}.png")`;
   return sprite;
 }
 
+/** The village's light at an hour of this computer's clock. */
+function lightAt(hour) {
+  if (hour < 5 || hour >= 20) return "night";
+  if (hour < 8) return "sunrise";
+  return hour < 17 ? "day" : "sunset";
+}
+
+/** The hands on the clock tower, one square for each pixel of the map's art. */
+function drawClock(hour, minute, label) {
+  const canvas = el("canvas", { width: 2 * MINUTE_HAND + 1, height: 2 * MINUTE_HAND + 1 });
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#1a2539";
+  for (const [length, turn] of [[MINUTE_HAND, minute / 60], [HOUR_HAND, (hour + minute / 60) / 12]]) {
+    const angle = turn * 2 * Math.PI;
+    for (let far = 0; far <= length; far++) {
+      pen.fillRect(MINUTE_HAND + Math.round(Math.sin(angle) * far), MINUTE_HAND - Math.round(Math.cos(angle) * far), 1, 1);
+    }
+  }
+  const clock = el("li", { className: "clock", title: label }, canvas);
+  clock.setAttribute("aria-hidden", "true");
+  return clock;
+}
+
 function drawMap(agents) {
-  draw("map", agents, () => agents.map((agent, index) => {
+  const now = new Date(), hour = now.getHours(), minute = now.getMinutes();
+  const label = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  $("map").dataset.light = lightAt(hour);
+  draw("map", [agents, label], () => [drawClock(hour, minute, label), ...agents.map((agent, index) => {
     const spot = el("a", {
       id: `map-${agent.name}`, href: agent.task ? `#task-${agent.task.id}` : "#chat", title: agent.description,
     },
@@ -128,7 +161,7 @@ function drawMap(agents) {
     item.style.left = `${left}%`;
     item.style.top = `${top}%`;
     return item;
-  }));
+  })]);
 }
 
 function drawAgents(agents) {
@@ -141,13 +174,13 @@ function drawAgents(agents) {
 }
 
 function drawTasks(state) {
-  const waiting = new Set(state.approvals.map((a) => a.task_id));
-  draw("tasks", [state.tasks, [...waiting], selectedTask()], () => {
+  const asking = new Set(state.approvals.map((a) => a.task_id));
+  draw("tasks", [state.tasks, [...asking], selectedTask()], () => {
     if (!state.tasks.length) return [el("li", { className: "empty" }, "Work you hand out shows up here.")];
     return state.tasks.map((task) => {
       const link = el("a", { href: `#task-${task.id}`, id: `task-link-${task.id}` }, task.title);
       if (task.id === selectedTask()) link.setAttribute("aria-current", "page");
-      return el("li", {}, link, status(waiting.has(task.id) ? "waiting" : task.status));
+      return el("li", {}, link, status(asking.has(task.id) ? "asking" : task.status));
     });
   });
 }

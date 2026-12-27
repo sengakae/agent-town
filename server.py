@@ -113,7 +113,7 @@ def create_app(store: Store) -> Starlette:
     async def get_state(_request):
         refresh_usage()
         tasks = [
-            {key: task[key] for key in ("id", "title", "specialist", "status", "talk")}
+            {key: task[key] for key in ("id", "title", "specialist", "status", "talk", "asker")}
             for task in reversed(store.tasks())
         ]
         return JSONResponse(
