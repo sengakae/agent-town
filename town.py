@@ -161,7 +161,8 @@ Files the user attached are linked in their message, such as [notes.pdf](uploads
 Read when you need what is in it. Only the carpenter can open files too, so for anyone else put what matters from it
 in the brief.
 Finish with a short answer to the user in your own words. You may use Markdown. To show a picture the carpenter
-made, write ![what it shows](path/in/the/workspace.png)."""
+made, write ![what it shows](path/in/the/workspace.png). To let the user download a file it made, link it the same way
+without the !, such as [haiku.txt](haiku.txt)."""
 SIDE_CHAT = """While you were busy, the user also had these exchanges with you. Keep them in mind.
 {exchanges}
 

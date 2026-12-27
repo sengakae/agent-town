@@ -173,12 +173,12 @@ def create_app(store: Store) -> Starlette:
             raise HTTPException(404, "There is no such picture in the workspace.")
         return FileResponse(target, headers={"Content-Security-Policy": "sandbox"})
 
-    async def get_upload(request):
-        """A file the user attached, to download. Only uploads/ is served, never the rest of the workspace."""
-        target = workspace_file(WORKSPACE / UPLOADS, request.path_params["path"])
+    async def get_file(request):
+        """A file from the workspace, such as one the carpenter made or the user attached, as a download."""
+        target = workspace_file(WORKSPACE, request.path_params["path"])
         if target is None or not target.is_file():
-            raise HTTPException(404, "There is no such upload.")
-        # A download, never shown here: an uploaded page must not run as this one.
+            raise HTTPException(404, "There is no such file in the workspace.")
+        # A download, never shown here: a page in the workspace must not run as this one.
         return FileResponse(target, filename=target.name, content_disposition_type="attachment",
                             headers={"Content-Security-Policy": "sandbox"})
 
@@ -255,7 +255,7 @@ def create_app(store: Store) -> Starlette:
             Route("/api/tasks/delete", post_delete_tasks, methods=["POST"]),
             Route("/pictures/{path:path}", get_picture),
             Route("/api/uploads", post_upload, methods=["POST"]),
-            Route("/uploads/{path:path}", get_upload),
+            Route("/files/{path:path}", get_file),
             Route("/api/messages", post_message, methods=["POST"]),
             Route("/api/new-chat", post_new_chat, methods=["POST"]),
             Route("/api/stop", post_stop, methods=["POST"]),

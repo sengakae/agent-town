@@ -4,7 +4,6 @@
 // Pictures come only from the workspace, through /pictures/: a remote one would tell its site that you read this.
 const INLINE = /(`[^`]+`)|(!?\[[^\]]*\]\([^)\s]+\))|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)/;
 const WEB = /^https?:\/\//i;
-const UPLOAD = /^(\.\/)?uploads\//;
 
 function inline(text) {
   const parts = [];
@@ -24,16 +23,11 @@ function inline(text) {
 
 function linkOrPicture(whole) {
   const [, bang, label, target] = /^(!?)\[([^\]]*)\]\(([^)\s]+)\)$/.exec(whole);
-  if (bang && !WEB.test(target) && !target.includes("..") && !target.includes(":")) {
-    const src = "pictures/" + target.replace(/^\.?\//, "").split("/").map(encodeURIComponent).join("/");
-    return el("img", { src, alt: label, title: label, loading: "lazy" });
-  }
-  if (UPLOAD.test(target) && !target.includes("..") && !target.includes(":")) { // a file you attached
-    const href = target.replace(/^\.?\//, "").split("/").map(encodeURIComponent).join("/");
-    return el("a", { href, download: "" }, label || target);
-  }
-  if (!WEB.test(target)) return label || target; // nothing else in the workspace is served
-  return el("a", { href: target, target: "_blank", rel: "noopener noreferrer" }, label || target);
+  if (WEB.test(target)) return el("a", { href: target, target: "_blank", rel: "noopener noreferrer" }, label || target);
+  if (target.includes("..") || target.includes(":")) return label || target; // only files inside the workspace
+  const path = target.replace(/^\.?\//, "").split("/").map(encodeURIComponent).join("/");
+  if (bang) return el("img", { src: `pictures/${path}`, alt: label, title: label, loading: "lazy" });
+  return el("a", { href: `files/${path}`, download: "" }, label || target); // a file in the workspace, to download
 }
 
 /** Markdown text as a list of block elements. */

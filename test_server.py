@@ -159,16 +159,19 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await send(self.app, "POST", "/api/uploads?name=a.txt", b"x", origin=None))[0], 403)
             self.assertEqual(len(list((Path(folder) / "uploads").iterdir())), 2)
 
-    async def test_uploads_download_but_nothing_else_in_the_workspace_does(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch("server.WORKSPACE", Path(folder)):
-            (Path(folder) / "uploads").mkdir()
-            (Path(folder) / "uploads" / "ab-notes.html").write_text("<script>x</script>")
-            (Path(folder) / "secret.txt").write_text("no")
-            status, headers, body = await send(self.app, "GET", "/uploads/ab-notes.html")
+    async def test_workspace_files_download_but_nothing_outside_does(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch("server.WORKSPACE", Path(root) / "ws"):
+            workspace = Path(root) / "ws"
+            (workspace / "uploads").mkdir(parents=True)
+            (workspace / "uploads" / "ab-notes.html").write_text("<script>x</script>")
+            (workspace / "haiku.txt").write_text("quiet")
+            (Path(root) / "secret.txt").write_text("no")
+            status, headers, body = await send(self.app, "GET", "/files/uploads/ab-notes.html")
             self.assertEqual((status, body), (200, b"<script>x</script>"))
             self.assertTrue(headers[b"content-disposition"].startswith(b"attachment"))
             self.assertEqual(headers[b"content-security-policy"], b"sandbox")
-            for path in ("/uploads/../secret.txt", "/uploads/..%2Fsecret.txt", "/uploads/", "/uploads/missing.pdf"):
+            self.assertEqual((await send(self.app, "GET", "/files/haiku.txt"))[2], b"quiet")
+            for path in ("/files/../secret.txt", "/files/..%2Fsecret.txt", "/files/", "/files/uploads", "/files/no.pdf"):
                 self.assertEqual((await send(self.app, "GET", path))[0], 404, path)
 
     async def test_stop_cancels_the_running_request(self):
