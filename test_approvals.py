@@ -61,6 +61,59 @@ class ApprovalTest(unittest.TestCase):
         self.assertEqual(self.store.pending_approvals(), [])
         self.assertIsNotNone(workspace_file(self.workspace, "sub/note.txt"))
 
+    def test_reads_anywhere_in_the_workspace_need_no_approval(self):
+        outside = str(self.workspace.parent / "secret.txt")
+        for name, args, behavior in (
+            ("Read", {"file_path": str(self.workspace / "AGENTS.md")}, "allow"),  # from a project folder, one up
+            ("Grep", {"pattern": "x", "path": str(self.workspace / "sub")}, "allow"),
+            ("Glob", {"pattern": "**/*.md"}, "allow"),
+            ("Read", {"file_path": outside}, "deny"),
+            ("Grep", {"pattern": "x", "path": ".."}, "deny"),
+            ("Glob", {"pattern": "../*"}, "deny"),
+        ):
+            self.assertEqual(self.review(name, args).behavior, behavior, (name, args))
+        self.assertEqual(self.store.pending_approvals(), [])
+        self.assertEqual(self.kinds(), ["delegated"])
+
+    def test_relative_paths_are_read_from_where_the_agent_starts(self):
+        start = self.workspace / "proj"
+        start.mkdir()
+        (self.workspace / "AGENTS.md").write_text("proj/\n")
+        before_tool = keep_inside(self.workspace, start)["PreToolUse"][0].hooks[0]
+
+        def hook(name, **args):
+            result = asyncio.run(before_tool({"tool_name": name, "tool_input": args}, None, None))
+            return result.get("hookSpecificOutput", {}).get("permissionDecision")
+
+        def check(name, args, answer=None):
+            def on_waiting(approval):
+                self.store.settle_approval(approval["id"], answer)
+
+            return asyncio.run(review(self.store, self.task_id, self.workspace, name, args, on_waiting, start))
+
+        self.assertIsNone(hook("Read", file_path="../AGENTS.md"))
+        self.assertEqual(check("Read", {"file_path": "../AGENTS.md"}).behavior, "allow")
+        self.assertEqual(hook("Read", file_path="../../secret.txt"), "deny")  # inside from the workspace, not from here
+        self.assertEqual(check("Grep", {"pattern": "x", "path": "../.."}).behavior, "deny")
+        self.assertEqual(hook("Glob", pattern="../../*"), "deny")
+        self.assertEqual(hook("Write", file_path="x.py"), "ask")
+        self.assertEqual(check("Write", {"file_path": "x.py", "content": "x"}, "approved").behavior, "allow")
+        self.assertEqual(self.store.events(self.task_id)[-1]["body"], "Create proj/x.py")  # the file it will really make
+        self.assertEqual(hook("Write", file_path="."), "deny")  # a folder, not a file
+
+    def test_a_link_in_the_start_folder_is_followed_from_there(self):
+        start = self.workspace / "proj"
+        start.mkdir()
+        secret = self.workspace.parent / "secret.txt"
+        secret.write_text("private")
+        try:
+            (start / "link").symlink_to(secret)
+        except OSError:
+            self.skipTest("this account cannot make symbolic links")
+        before_tool = keep_inside(self.workspace, start)["PreToolUse"][0].hooks[0]
+        result = asyncio.run(before_tool({"tool_name": "Read", "tool_input": {"file_path": "link"}}, None, None))
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_hook_keeps_every_file_tool_inside(self):
         before_tool = keep_inside(self.workspace)["PreToolUse"][0].hooks[0]
 

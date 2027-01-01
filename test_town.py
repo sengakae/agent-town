@@ -13,6 +13,7 @@ from unittest import mock
 
 from claude_agent_sdk import CLINotFoundError, ResultError
 
+import town
 from store import Store
 from town import (
     DELEGATE,
@@ -24,6 +25,7 @@ from town import (
     delegate,
     orchestrator_options,
     project_folder,
+    project_path,
     specialist_options,
     start_new_chat,
 )
@@ -107,7 +109,8 @@ class DelegateTest(unittest.TestCase):
         run = mock.AsyncMock(return_value=SimpleNamespace(result="ok", total_cost_usd=0))
         self.delegate({**JOB, "talk": {"ask": "Got a minute?"}}, run)
         self.assertEqual(json.loads(self.store.task(1)["talk"]), {"ask": "Got a minute?"})
-        self.assertEqual(run.await_args.args[0], JOB["brief"])
+        self.assertNotIn("Got a minute?", run.await_args.args[0])
+        self.assertTrue(run.await_args.args[0].endswith(JOB["brief"]))
 
     def test_a_database_from_before_small_talk_still_opens(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -143,6 +146,72 @@ class DelegateTest(unittest.TestCase):
             self.delegate({"specialist": "librarian", "title": "Winner", "brief": "Who?", "project": "Race"}, run)
         self.assertEqual([t["project"] for t in self.store.tasks()], ["Garden", "General", "Race", "Race"])
         self.assertEqual(self.store.projects(), ["Garden", "General", "Race"])
+
+    def test_only_the_carpenter_is_told_its_project_folder(self):
+        briefs = []
+
+        async def run(prompt, options, on_event):
+            briefs.append(prompt)
+            return SimpleNamespace(result="ok", total_cost_usd=0)
+
+        self.delegate({**JOB, "project": "Garden plans"}, run)
+        self.delegate({**JOB, "specialist": "researcher", "project": "Garden plans"}, run)
+        folder = project_path("Garden plans")
+        told = f"Project: Garden plans, in the folder {folder}/. Commands start in the workspace root.\n\n"
+        self.assertEqual(briefs, [told + "Write note.txt", "Write note.txt"])
+        self.assertEqual(self.store.task(1)["brief"], "Write note.txt")  # the task list shows the brief as written
+
+    def test_a_coding_task_starts_its_commands_in_the_project_folder(self):
+        seen = []
+
+        async def run(prompt, options, on_event):
+            seen.append((prompt.split("\n")[0], options.cwd))
+            before_tool = options.hooks["PreToolUse"][0].hooks[0]
+            up = await before_tool({"tool_name": "Read", "tool_input": {"file_path": "../AGENTS.md"}}, None, None)
+            allowed = await options.can_use_tool("Read", {"file_path": "../AGENTS.md"}, None)
+            reads_up.append((up, allowed.behavior))
+            return SimpleNamespace(result="ok", total_cost_usd=0)
+
+        reads_up = []
+        with tempfile.TemporaryDirectory() as root, mock.patch("town.WORKSPACE", Path(root)):
+            self.delegate({**JOB, "project": "Photo renamer", "coding": True}, run)
+            folder = Path(root) / project_path("Photo renamer")
+            self.assertTrue(folder.is_dir())
+            self.assertEqual(reads_up[0], ({}, "allow"))  # from the project folder, AGENTS.md is one up and inside
+            self.delegate({**JOB, "project": "Photo renamer", "coding": False}, run)
+            self.delegate({**JOB, "specialist": "researcher", "coding": True}, run)  # only the carpenter has files
+        self.assertEqual([cwd for _, cwd in seen], [folder, Path(root), Path(root)])
+        self.assertTrue(seen[0][0].endswith("Commands start in your project folder, as this is a coding project."))
+
+    def test_only_a_delegate_tool_that_reaches_the_carpenter_offers_coding(self):
+        schemas = []
+        with mock.patch("town.tool", lambda name, about, schema: schemas.append(schema) or (lambda handle: handle)):
+            with mock.patch("town.create_sdk_mcp_server"):
+                town.delegation(SPECIALISTS, None)
+                town.delegation(("researcher",), None)
+        self.assertEqual(["coding" in s["properties"] for s in schemas], [True, False])
+
+    def test_each_project_gets_one_safe_folder_name(self):
+        self.assertEqual(project_path("Garden plans"), project_path("Garden plans"))  # the same every time
+        self.assertRegex(project_path("Garden plans"), r"^garden-plans-[0-9a-f]{6}$")
+        self.assertRegex(project_path("Café / Bakery!!"), r"^caf-bakery-[0-9a-f]{6}$")
+        self.assertRegex(project_path("Con"), r"^con-[0-9a-f]{6}$")  # Windows cannot make a folder called con
+        self.assertRegex(project_path("庭園"), r"^project-[0-9a-f]{6}$")
+        self.assertEqual(len(project_path("x" * 100)), 40 + 7)
+        alike = ["Garden plans", "Garden plans!", "garden plans", "Garden-plans", "庭園", "花", "x" * 60 + "a", "x" * 60 + "b"]
+        self.assertEqual(len({project_path(name).lower() for name in alike}), len(alike))  # Windows ignores case
+
+    def test_a_project_keeps_one_folder_however_its_name_is_padded(self):
+        briefs = []
+
+        async def run(prompt, options, on_event):
+            briefs.append(prompt.split("\n")[0])
+            return SimpleNamespace(result="ok", total_cost_usd=0)
+
+        self.delegate({**JOB, "project": "Garden "}, run)
+        self.delegate({**JOB, "project": "Garden"}, run)
+        self.assertEqual(briefs[0], briefs[1])
+        self.assertEqual(self.store.projects(), ["Garden"])
 
     def test_a_busy_specialist_takes_no_second_task(self):
         self.store.start_task("First", "carpenter", "Busy")
