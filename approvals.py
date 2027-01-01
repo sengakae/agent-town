@@ -9,6 +9,7 @@ from store import Store
 
 POLL_SECONDS = 0.3
 CHANGES = ("Write", "Edit")
+READS = ("Read", "Glob", "Grep")
 COMMAND = "Bash"
 SUMMARY_CHARS = 80
 REFUSED = "Refused: file tools only work inside the workspace, and commands cannot run in the background."
@@ -19,6 +20,9 @@ STALE = "The file changed while this waited, so the approval no longer matches. 
 
 async def review(store: Store, task_id: int, workspace: Path, tool_name: str, tool_input: dict, on_waiting):
     """Queue one tool call and wait for the answer, however long it takes."""
+    if tool_name in READS:  # Claude Code asks about reads outside the folder it started in, such as ../AGENTS.md
+        inside = _resolve_inside(workspace, _place(tool_name, tool_input))
+        return PermissionResultAllow() if inside else PermissionResultDeny(message=REFUSED)
     request = describe(workspace, tool_name, tool_input)
     if request is None:
         return PermissionResultDeny(message=REFUSED)
@@ -49,10 +53,7 @@ def keep_inside(workspace: Path) -> dict:
         elif name in CHANGES:
             decision = "ask" if workspace_file(workspace, args.get("file_path", "")) else "deny"
         else:
-            place = Path(args.get("file_path") or args.get("path") or "")
-            if name == "Glob":
-                place /= args.get("pattern", "")
-            decision = None if _resolve_inside(workspace, place) else "deny"
+            decision = None if _resolve_inside(workspace, _place(name, args)) else "deny"
         if decision is None:
             return {}
         reason = REFUSED if decision == "deny" else "This needs the user's approval."
@@ -65,6 +66,12 @@ def keep_inside(workspace: Path) -> dict:
         }
 
     return {"PreToolUse": [HookMatcher(hooks=[before_tool])]}
+
+
+def _place(name: str, args: dict) -> Path:
+    """Where a tool other than a change or a command looks."""
+    place = Path(args.get("file_path") or args.get("path") or "")
+    return place / args.get("pattern", "") if name == "Glob" else place
 
 
 def workspace_file(workspace: Path, file_path: str) -> Path | None:

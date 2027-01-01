@@ -61,6 +61,20 @@ class ApprovalTest(unittest.TestCase):
         self.assertEqual(self.store.pending_approvals(), [])
         self.assertIsNotNone(workspace_file(self.workspace, "sub/note.txt"))
 
+    def test_reads_anywhere_in_the_workspace_need_no_approval(self):
+        outside = str(self.workspace.parent / "secret.txt")
+        for name, args, behavior in (
+            ("Read", {"file_path": str(self.workspace / "AGENTS.md")}, "allow"),  # from a project folder, one up
+            ("Grep", {"pattern": "x", "path": str(self.workspace / "sub")}, "allow"),
+            ("Glob", {"pattern": "**/*.md"}, "allow"),
+            ("Read", {"file_path": outside}, "deny"),
+            ("Grep", {"pattern": "x", "path": ".."}, "deny"),
+            ("Glob", {"pattern": "../*"}, "deny"),
+        ):
+            self.assertEqual(self.review(name, args).behavior, behavior, (name, args))
+        self.assertEqual(self.store.pending_approvals(), [])
+        self.assertEqual(self.kinds(), ["delegated"])
+
     def test_hook_keeps_every_file_tool_inside(self):
         before_tool = keep_inside(self.workspace)["PreToolUse"][0].hooks[0]
 

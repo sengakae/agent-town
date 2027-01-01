@@ -13,6 +13,7 @@ from unittest import mock
 
 from claude_agent_sdk import CLINotFoundError, ResultError
 
+import town
 from store import Store
 from town import (
     DELEGATE,
@@ -24,6 +25,7 @@ from town import (
     delegate,
     orchestrator_options,
     project_folder,
+    project_path,
     specialist_options,
     start_new_chat,
 )
@@ -107,7 +109,8 @@ class DelegateTest(unittest.TestCase):
         run = mock.AsyncMock(return_value=SimpleNamespace(result="ok", total_cost_usd=0))
         self.delegate({**JOB, "talk": {"ask": "Got a minute?"}}, run)
         self.assertEqual(json.loads(self.store.task(1)["talk"]), {"ask": "Got a minute?"})
-        self.assertEqual(run.await_args.args[0], JOB["brief"])
+        self.assertNotIn("Got a minute?", run.await_args.args[0])
+        self.assertTrue(run.await_args.args[0].endswith(JOB["brief"]))
 
     def test_a_database_from_before_small_talk_still_opens(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -143,6 +146,50 @@ class DelegateTest(unittest.TestCase):
             self.delegate({"specialist": "librarian", "title": "Winner", "brief": "Who?", "project": "Race"}, run)
         self.assertEqual([t["project"] for t in self.store.tasks()], ["Garden", "General", "Race", "Race"])
         self.assertEqual(self.store.projects(), ["Garden", "General", "Race"])
+
+    def test_only_the_carpenter_is_told_its_project_folder(self):
+        briefs = []
+
+        async def run(prompt, options, on_event):
+            briefs.append(prompt)
+            return SimpleNamespace(result="ok", total_cost_usd=0)
+
+        self.delegate({**JOB, "project": "Garden plans"}, run)
+        self.delegate({**JOB, "specialist": "researcher", "project": "Garden plans"}, run)
+        told = "Project: Garden plans, in the folder garden-plans/. Commands start in the workspace root.\n\n"
+        self.assertEqual(briefs, [told + "Write note.txt", "Write note.txt"])
+        self.assertEqual(self.store.task(1)["brief"], "Write note.txt")  # the task list shows the brief as written
+
+    def test_a_coding_task_starts_its_commands_in_the_project_folder(self):
+        seen = []
+
+        async def run(prompt, options, on_event):
+            seen.append((prompt.split("\n")[0], options.cwd))
+            return SimpleNamespace(result="ok", total_cost_usd=0)
+
+        with tempfile.TemporaryDirectory() as root, mock.patch("town.WORKSPACE", Path(root)):
+            self.delegate({**JOB, "project": "Photo renamer", "coding": True}, run)
+            self.assertTrue((Path(root) / "photo-renamer").is_dir())
+            self.delegate({**JOB, "project": "Photo renamer", "coding": False}, run)
+            self.delegate({**JOB, "specialist": "researcher", "coding": True}, run)  # only the carpenter has files
+        self.assertEqual([cwd for _, cwd in seen], [Path(root) / "photo-renamer", Path(root), Path(root)])
+        self.assertTrue(seen[0][0].endswith("Commands start in your project folder, as this is a coding project."))
+
+    def test_only_a_delegate_tool_that_reaches_the_carpenter_offers_coding(self):
+        schemas = []
+        with mock.patch("town.tool", lambda name, about, schema: schemas.append(schema) or (lambda handle: handle)):
+            with mock.patch("town.create_sdk_mcp_server"):
+                town.delegation(SPECIALISTS, None)
+                town.delegation(("researcher",), None)
+        self.assertEqual(["coding" in s["properties"] for s in schemas], [True, False])
+
+    def test_each_project_gets_one_safe_folder_name(self):
+        self.assertEqual(project_path("General"), "general")
+        self.assertEqual(project_path("  Café / Bakery!! "), "caf-bakery")
+        self.assertEqual(project_path("Con"), "con-project")  # Windows cannot make a folder called con
+        self.assertEqual(len(project_path("x" * 100)), 40)
+        self.assertRegex(project_path("庭園"), r"^project-[0-9a-f]{8}$")
+        self.assertNotEqual(project_path("庭園"), project_path("花"))
 
     def test_a_busy_specialist_takes_no_second_task(self):
         self.store.start_task("First", "carpenter", "Busy")
