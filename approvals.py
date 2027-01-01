@@ -18,12 +18,17 @@ DECLINED = "The user declined this. Do not retry it or work around it. Finish, a
 STALE = "The file changed while this waited, so the approval no longer matches. Read it again, then ask again."
 
 
-async def review(store: Store, task_id: int, workspace: Path, tool_name: str, tool_input: dict, on_waiting):
-    """Queue one tool call and wait for the answer, however long it takes."""
+async def review(
+    store: Store, task_id: int, workspace: Path, tool_name: str, tool_input: dict, on_waiting, start: Path | None = None
+):
+    """Queue one tool call and wait for the answer, however long it takes.
+
+    start is the folder the agent works in, which its relative paths are read from; it defaults to the workspace.
+    """
     if tool_name in READS:  # Claude Code asks about reads outside the folder it started in, such as ../AGENTS.md
-        inside = _resolve_inside(workspace, _place(tool_name, tool_input))
+        inside = _resolve_inside(workspace, _place(tool_name, tool_input), start)
         return PermissionResultAllow() if inside else PermissionResultDeny(message=REFUSED)
-    request = describe(workspace, tool_name, tool_input)
+    request = describe(workspace, tool_name, tool_input, start)
     if request is None:
         return PermissionResultDeny(message=REFUSED)
     if store.trusted(task_id):  # the user chose "Approve all" for this task; still logged, still kept inside
@@ -38,22 +43,25 @@ async def review(store: Store, task_id: int, workspace: Path, tool_name: str, to
         store.settle_approval(approval_id, "expired", "orchestrator")  # does nothing once answered
     if status != "approved":
         return PermissionResultDeny(message=DECLINED)
-    if describe(workspace, tool_name, tool_input) != request:
+    if describe(workspace, tool_name, tool_input, start) != request:
         return PermissionResultDeny(message=STALE)
     return PermissionResultAllow()
 
 
-def keep_inside(workspace: Path) -> dict:
-    """A hook for every tool call. can_use_tool alone is not enough: Claude Code lets some paths through unasked."""
+def keep_inside(workspace: Path, start: Path | None = None) -> dict:
+    """A hook for every tool call. can_use_tool alone is not enough: Claude Code lets some paths through unasked.
+
+    start is the folder the agent works in, which its relative paths are read from; it defaults to the workspace.
+    """
 
     async def before_tool(call, _tool_use_id, _context):
         name, args = call["tool_name"], call["tool_input"]
         if name == COMMAND:
             decision = "deny" if args.get("run_in_background") else "ask"
         elif name in CHANGES:
-            decision = "ask" if workspace_file(workspace, args.get("file_path", "")) else "deny"
+            decision = "ask" if workspace_file(workspace, args.get("file_path", ""), start) else "deny"
         else:
-            decision = None if _resolve_inside(workspace, _place(name, args)) else "deny"
+            decision = None if _resolve_inside(workspace, _place(name, args), start) else "deny"
         if decision is None:
             return {}
         reason = REFUSED if decision == "deny" else "This needs the user's approval."
@@ -74,28 +82,29 @@ def _place(name: str, args: dict) -> Path:
     return place / args.get("pattern", "") if name == "Glob" else place
 
 
-def workspace_file(workspace: Path, file_path: str) -> Path | None:
-    """The real path of a file in the workspace, or None if it is anywhere else."""
-    target = _resolve_inside(workspace, file_path)
-    return target if target != workspace.resolve() else None
+def workspace_file(workspace: Path, file_path: str, start: Path | None = None) -> Path | None:
+    """The real path of a file in the workspace, or None if it is anywhere else or is a folder."""
+    target = _resolve_inside(workspace, file_path, start)
+    return None if target is None or target.is_dir() else target
 
 
-def _resolve_inside(workspace: Path, path: str | Path) -> Path | None:
+def _resolve_inside(workspace: Path, path: str | Path, start: Path | None = None) -> Path | None:
+    """The real path, with a relative one read from start as the agent reads it, if it is inside the workspace."""
     root = workspace.resolve()
     if "\0" in str(path):
         return None  # no real file has one, and Python 3.13 on Windows stops following links when it meets one
     try:
-        target = (root / path).resolve()  # follows links and ..
+        target = ((start or workspace).resolve() / path).resolve()  # follows links and ..
     except (OSError, ValueError):
         return None
     return target if target.is_relative_to(root) else None
 
 
-def describe(workspace: Path, tool_name: str, tool_input: dict) -> tuple[str, str] | None:
+def describe(workspace: Path, tool_name: str, tool_input: dict, start: Path | None = None) -> tuple[str, str] | None:
     """The summary and preview to approve, or None for something the user must not even be asked."""
     if tool_name == COMMAND:
         return None if tool_input.get("run_in_background") else describe_command(tool_input["command"])
-    target = workspace_file(workspace, tool_input.get("file_path", ""))
+    target = workspace_file(workspace, tool_input.get("file_path", ""), start)
     if tool_name not in CHANGES or target is None:
         return None
     return describe_change(workspace, target, tool_name, tool_input)

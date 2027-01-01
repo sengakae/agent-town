@@ -166,12 +166,18 @@ class DelegateTest(unittest.TestCase):
 
         async def run(prompt, options, on_event):
             seen.append((prompt.split("\n")[0], options.cwd))
+            before_tool = options.hooks["PreToolUse"][0].hooks[0]
+            up = await before_tool({"tool_name": "Read", "tool_input": {"file_path": "../AGENTS.md"}}, None, None)
+            allowed = await options.can_use_tool("Read", {"file_path": "../AGENTS.md"}, None)
+            reads_up.append((up, allowed.behavior))
             return SimpleNamespace(result="ok", total_cost_usd=0)
 
+        reads_up = []
         with tempfile.TemporaryDirectory() as root, mock.patch("town.WORKSPACE", Path(root)):
             self.delegate({**JOB, "project": "Photo renamer", "coding": True}, run)
             folder = Path(root) / project_path("Photo renamer")
             self.assertTrue(folder.is_dir())
+            self.assertEqual(reads_up[0], ({}, "allow"))  # from the project folder, AGENTS.md is one up and inside
             self.delegate({**JOB, "project": "Photo renamer", "coding": False}, run)
             self.delegate({**JOB, "specialist": "researcher", "coding": True}, run)  # only the carpenter has files
         self.assertEqual([cwd for _, cwd in seen], [folder, Path(root), Path(root)])

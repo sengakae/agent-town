@@ -244,10 +244,10 @@ def specialist_options(specialist: Specialist, can_use_tool, pass_on, folder: Pa
         allowed_tools=[*specialist.auto_approved, *([DELEGATE] if can_pass_on else [])],
         permission_mode="default",
         can_use_tool=can_use_tool,
-        hooks=keep_inside(WORKSPACE),
+        hooks=keep_inside(WORKSPACE, folder),
         setting_sources=[],  # keep the user's own Claude Code hooks and rules out
         strict_mcp_config=True,
-        cwd=folder,  # where commands start; keep_inside still allows the whole workspace
+        cwd=folder,  # where commands and relative paths start; keep_inside still allows the whole workspace
         max_turns=SPECIALIST_MAX_TURNS,
         max_budget_usd=SPECIALIST_BUDGET_USD,
         env={**NO_MEMORY_ENV, **COMMAND_ENV},
@@ -273,9 +273,6 @@ async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore, 
         passed_on.append(next_args)
         return _reply("Passed on, and your work is done. Reply with only these words: Passed on.")
 
-    async def can_use_tool(tool_name, tool_input, _context):
-        return await review(store, task_id, WORKSPACE, tool_name, tool_input, on_waiting)
-
     brief, folder = args["brief"], WORKSPACE
     if name == "carpenter":  # the only one with files: it keeps each project in its own folder
         start = "the workspace root"
@@ -284,6 +281,10 @@ async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore, 
             folder.mkdir(parents=True, exist_ok=True)
             start = "your project folder, as this is a coding project"
         brief = f"Project: {project}, in the folder {project_path(project)}/. Commands start in {start}.\n\n{brief}"
+
+    async def can_use_tool(tool_name, tool_input, _context):  # paths are read from where the specialist starts
+        return await review(store, task_id, WORKSPACE, tool_name, tool_input, on_waiting, folder)
+
     try:
         final = await run(
             brief,
