@@ -176,7 +176,7 @@ Read when you need what is in it. Only the carpenter can open files too, so for 
 in the brief.
 Finish with a short answer to the user in your own words. You may use Markdown. To show a picture the carpenter
 made, write ![what it shows](path/in/the/workspace.png). To let the user download a file it made, link it the same way
-without the !, such as [beds.md](garden-plans/beds.md)."""
+without the !, such as [beds.md](garden-plans-4d1f0a/beds.md)."""
 SIDE_CHAT = """While you were busy, the user also had these exchanges with you. Keep them in mind.
 {exchanges}
 
@@ -261,7 +261,7 @@ async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore, 
         return _reply(f"No specialist called {name!r}. Choose from: {', '.join(SPECIALISTS)}", is_error=True)
     if any(task["specialist"] == name and task["status"] == "working" for task in store.tasks()):
         return _reply(f"The {name} is busy with another task. Tell the user to ask again later.", is_error=True)
-    project = args.get("project") or DEFAULT_PROJECT
+    project = (args.get("project") or "").strip() or DEFAULT_PROJECT  # as the store keeps it, so one project, one folder
     task_id = store.start_task(args["title"], name, args["brief"], json.dumps(args.get("talk")), asker, project)
     print(f"  [task {task_id}] {name}: {args['title']}", file=sys.stderr)
 
@@ -306,15 +306,14 @@ async def delegate(store: Store, args: dict, run=run_agent, on_waiting=_ignore, 
     return _reply(f"Task {task_id} done by the {name}.\n<report>\n{final.result}\n</report>")
 
 
-WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))}
-
-
 def project_path(project: str) -> str:
-    """The workspace folder a project's files live in: the same name always gives the same folder."""
-    slug = re.sub(r"[^a-z0-9]+", "-", project.lower()).strip("-")[:40].strip("-")
-    if not slug:  # such as a name in another script: keep it apart from every other project
-        slug = "project-" + hashlib.sha1(project.encode()).hexdigest()[:8]
-    return f"{slug}-project" if slug in WINDOWS_RESERVED else slug
+    """The workspace folder a project's files live in: one name, one folder, and no other name shares it.
+
+    The readable part loses case, punctuation and length, so a hash of the exact name keeps names apart. It also keeps
+    the folder from being one Windows refuses, such as con.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "-", project.lower()).strip("-")[:40].strip("-") or "project"
+    return f"{slug}-{hashlib.sha1(project.encode()).hexdigest()[:6]}"
 
 
 def _reply(text: str, is_error: bool = False) -> dict:

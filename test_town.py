@@ -156,7 +156,8 @@ class DelegateTest(unittest.TestCase):
 
         self.delegate({**JOB, "project": "Garden plans"}, run)
         self.delegate({**JOB, "specialist": "researcher", "project": "Garden plans"}, run)
-        told = "Project: Garden plans, in the folder garden-plans/. Commands start in the workspace root.\n\n"
+        folder = project_path("Garden plans")
+        told = f"Project: Garden plans, in the folder {folder}/. Commands start in the workspace root.\n\n"
         self.assertEqual(briefs, [told + "Write note.txt", "Write note.txt"])
         self.assertEqual(self.store.task(1)["brief"], "Write note.txt")  # the task list shows the brief as written
 
@@ -169,10 +170,11 @@ class DelegateTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root, mock.patch("town.WORKSPACE", Path(root)):
             self.delegate({**JOB, "project": "Photo renamer", "coding": True}, run)
-            self.assertTrue((Path(root) / "photo-renamer").is_dir())
+            folder = Path(root) / project_path("Photo renamer")
+            self.assertTrue(folder.is_dir())
             self.delegate({**JOB, "project": "Photo renamer", "coding": False}, run)
             self.delegate({**JOB, "specialist": "researcher", "coding": True}, run)  # only the carpenter has files
-        self.assertEqual([cwd for _, cwd in seen], [Path(root) / "photo-renamer", Path(root), Path(root)])
+        self.assertEqual([cwd for _, cwd in seen], [folder, Path(root), Path(root)])
         self.assertTrue(seen[0][0].endswith("Commands start in your project folder, as this is a coding project."))
 
     def test_only_a_delegate_tool_that_reaches_the_carpenter_offers_coding(self):
@@ -184,12 +186,26 @@ class DelegateTest(unittest.TestCase):
         self.assertEqual(["coding" in s["properties"] for s in schemas], [True, False])
 
     def test_each_project_gets_one_safe_folder_name(self):
-        self.assertEqual(project_path("General"), "general")
-        self.assertEqual(project_path("  Café / Bakery!! "), "caf-bakery")
-        self.assertEqual(project_path("Con"), "con-project")  # Windows cannot make a folder called con
-        self.assertEqual(len(project_path("x" * 100)), 40)
-        self.assertRegex(project_path("庭園"), r"^project-[0-9a-f]{8}$")
-        self.assertNotEqual(project_path("庭園"), project_path("花"))
+        self.assertEqual(project_path("Garden plans"), project_path("Garden plans"))  # the same every time
+        self.assertRegex(project_path("Garden plans"), r"^garden-plans-[0-9a-f]{6}$")
+        self.assertRegex(project_path("Café / Bakery!!"), r"^caf-bakery-[0-9a-f]{6}$")
+        self.assertRegex(project_path("Con"), r"^con-[0-9a-f]{6}$")  # Windows cannot make a folder called con
+        self.assertRegex(project_path("庭園"), r"^project-[0-9a-f]{6}$")
+        self.assertEqual(len(project_path("x" * 100)), 40 + 7)
+        alike = ["Garden plans", "Garden plans!", "garden plans", "Garden-plans", "庭園", "花", "x" * 60 + "a", "x" * 60 + "b"]
+        self.assertEqual(len({project_path(name).lower() for name in alike}), len(alike))  # Windows ignores case
+
+    def test_a_project_keeps_one_folder_however_its_name_is_padded(self):
+        briefs = []
+
+        async def run(prompt, options, on_event):
+            briefs.append(prompt.split("\n")[0])
+            return SimpleNamespace(result="ok", total_cost_usd=0)
+
+        self.delegate({**JOB, "project": "Garden "}, run)
+        self.delegate({**JOB, "project": "Garden"}, run)
+        self.assertEqual(briefs[0], briefs[1])
+        self.assertEqual(self.store.projects(), ["Garden"])
 
     def test_a_busy_specialist_takes_no_second_task(self):
         self.store.start_task("First", "carpenter", "Busy")
